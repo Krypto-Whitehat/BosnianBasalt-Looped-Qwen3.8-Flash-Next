@@ -91,3 +91,14 @@ wie aleshas Strata-Fork (feat/looped-qwen4exp). Adapter: C:\Users\corov\Desktop\
 - VRAM: produktion nutzt 23,1/24,5GB — loop braucht zusaetzlich state-slots+graphs+adapter (~1-2GB?)
   ⇒ evtl --spec oder kv reduzieren im test
 - erste validierung mit --loop-passes 2 --spec 6 (strata-referenzkonfig)
+
+### Konkrete capture-architektur (session 2 ende)
+- `session_replay` (session.cpp:426): `for l in 0..n_layers: cudaGraphLaunch(gr.execs[l])` — per-layer graph array
+- **state-slot-pointer sind IN die graphs gebacken** (capture-time) ⇒ jede (layer,pass)-variante muss separat
+  captured werden: capture-loop in session_capture (session.cpp:325+) iteriert den schedule, setzt
+  loop_step_context + state-slot-pointer pro step, captured in gr.execs_variant[step]
+- replay-seite: session_loop iteriert dann den schedule und launched execs_variant[step]; mixer/workspace
+  kernels kommen als zusaetzliche launchs zwischen die graph-launches (nicht capture-pflichtig, da sie
+  keine host-scalars brauchen — koennen sogar mit-captured werden wenn sie im stream liegen)
+- expert-pool/doorbell: die host-seitige expert-pipeline in session_loop erwartet layer-fortschritt —
+  beim loop muss sie pro VISIT den physikalischen layer bedienen (gleiche expert-ids, wiederholte besuche)
