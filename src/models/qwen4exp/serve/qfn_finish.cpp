@@ -139,6 +139,11 @@ void QfnRequest::report_request(const DoneCounts& dc) {
     if (sfx_windows > 0)
         basalt::log::info("basalt serve", "suffix drafts: %lld windows, %lld of %lld drafts accepted",
                      (long long) sfx_windows, (long long) sfx_ok, (long long) sfx_drafts);
+    if (sfx_probes > 0)
+        basalt::log::info("basalt serve", "sfx diag: %lld probes, %lld hits (match avg %.1f), %lld chosen, %lld fired",
+                     (long long) sfx_probes, (long long) sfx_hits,
+                     sfx_hits > 0 ? (double) sfx_matchsum / (double) sfx_hits : 0.0,
+                     (long long) sfx_chosen, (long long) sfx_windows);
 }
 
 }  // namespace basalt::models::qwen4exp::serve

@@ -51,11 +51,15 @@ void QfnRequest::decode_state_begin() {
     drafts = std::vector<int32_t>((size_t) std::max(runtime_.S, basalt::core::kMtpChainMax), 0);
     dprob = std::vector<float>((size_t) std::max(runtime_.S, basalt::core::kMtpChainMax), 0.0f);
     sbuf = std::vector<int32_t>((size_t) runtime_.S, 0);
-    if (runtime_.o.suffix_draft > 0 && (!in_slot || solo_req))
+    if (runtime_.o.suffix_draft > 0)
         runtime_.sfx->sync(ids32.data(), ids32.size());
     sfx_windows = 0;
     sfx_drafts = 0;
     sfx_ok = 0;
+    sfx_probes = 0;
+    sfx_hits = 0;
+    sfx_chosen = 0;
+    sfx_matchsum = 0;
     // pipelined windows: `cv` runs the next window, `ov` is the other chain; a guess that held leaves the next
     // window's verdict in `held`
     cv = &runtime_.ver;
@@ -118,11 +122,14 @@ inline int QfnRequest::draft_window() {
 
 inline void QfnRequest::lookup_window(int& T, bool& from_sfx, int& sfx_match) {
         if (runtime_.o.suffix_draft > 0 && !first_window && ppl == nullptr && !held.on) {
+            ++sfx_probes;
             const int k = runtime_.sfx->propose(runtime_.S - 1, sbuf.data());
             sfx_match = runtime_.sfx->last_match();
-            if (k > 0 && sbuf[0] == drafts[0]) {
+            if (k > 0) {
+                ++sfx_hits;
+                sfx_matchsum += sfx_match;
                 const basalt::spec::DraftPolicy::Pick pk = runtime_.policy->choose(T, k, sfx_match);
-                if (pk.lookup) { T = pk.t; from_sfx = true; }
+                if (pk.lookup) { T = pk.t; from_sfx = true; ++sfx_chosen; }
             }
         }
 }

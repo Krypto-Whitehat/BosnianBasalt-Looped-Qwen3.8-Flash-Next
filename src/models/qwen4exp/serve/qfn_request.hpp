@@ -139,6 +139,10 @@ private:
     int64_t sfx_windows{};
     int64_t sfx_drafts{};
     int64_t sfx_ok{};
+    int64_t sfx_probes{};
+    int64_t sfx_hits{};
+    int64_t sfx_chosen{};
+    int64_t sfx_matchsum{};
     basalt::core::Verifier* cv{};
     basalt::core::Verifier* ov{};
     struct HeldWindow { bool on = false; int T = 0; std::vector<int32_t> win, out; };
