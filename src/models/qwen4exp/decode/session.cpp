@@ -239,11 +239,16 @@ uint64_t prompt_session_layout(const ModelGeometry& g, int64_t max_cells, int64_
     s.layer_lo = layer_lo;
     s.layer_hi = layer_hi;
     s.qsa_ord0 = layer_lo / I;
-    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0);   // the primary state, as session_init
+    const int64_t extra_q = basalt::models::qwen4exp::loopns::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = basalt::models::qwen4exp::loopns::loop_extra_gdn_slots(layer_lo, layer_hi, I);
+    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;   // the primary state, as session_init
     s.gdn_ord0 = layer_lo - layer_lo / I;
-    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0);
+    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0) + extra_g;
     s.gdn_state = (float*) take((uint64_t) s.gdn_alloc * gdn_state_floats(g) * 4);
-    if (s.qsa_states == nullptr && g.n_qsa_layers() > 0) s.qsa_states = new QsaState[(size_t) g.n_qsa_layers()]();
+    if (s.qsa_states == nullptr && g.n_qsa_layers() > 0) {
+        const int64_t qn = std::max<int64_t>(g.n_qsa_layers() + extra_q, s.qsa_ord0 + s.qsa_alloc);
+        s.qsa_states = new QsaState[(size_t) qn]();
+    }
     const uint64_t per = qsa_prompt_state_bytes(g, max_cells);
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_prompt_state_carve(g, max_cells, take(per), s.qsa_states[s.qsa_ord0 + j]);
     s.ple_hist = (float*) take(ple_hist_bytes());

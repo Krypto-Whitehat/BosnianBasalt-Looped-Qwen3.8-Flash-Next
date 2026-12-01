@@ -19,6 +19,7 @@
 // input and uses the BF16 MMVF plus an FP32 sigmoid. Native projection overrides independently select CUDA Q8_1
 // MMVQ and FP32 SwiGLU.
 #include "basalt/models/qwen4exp/kernels/shared_expert.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/kernels/bf16_gemv.hpp"
 #include "basalt/kernels/bf16_bits.hpp"
 #include "basalt/kernels/f16_bits.hpp"
@@ -218,7 +219,17 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const SForm& gat
         native_mmvq(native->up_type, native->up_data, native->q8_1, up, (int) n_embd, (int) n_ff, 1, stream);
     else
         gemv(up_form, up_codes, up_scales, up_off, x_q8_0, x_q8k, up, n_embd, n_ff);
-    if (native_projection && native_down && fused_swiglu_q81_enabled()) {
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+    const bool has_sh = lctx.on && loopns::loop_adapter().has_sh_lora(lctx.pass, lctx.layer);
+    const bool has_down_lora = has_sh && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kShDown);
+    if (has_sh) {
+        if (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kShGate))
+            loopns::loop_lora_add(x_f32, (int) n_embd, gate, (int) n_ff, lctx.pass, lctx.layer, loopns::LoopTarget::kShGate, 1, stream);
+        if (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kShUp))
+            loopns::loop_lora_add(x_f32, (int) n_embd, up, (int) n_ff, lctx.pass, lctx.layer, loopns::LoopTarget::kShUp, 1, stream);
+    }
+    if (native_projection && native_down && fused_swiglu_q81_enabled() && !has_down_lora) {
         native_swiglu_quantize_q8_1(gate, up, native->q8_1, (int) n_ff, 1, stream);
         native_mmvq(native->down_type, native->down_data, native->q8_1, out, (int) n_ff, (int) n_embd, 1, stream);
     } else {
@@ -248,6 +259,8 @@ void shared_expert(const uint8_t* x_q8_0, const uint8_t* x_q8k, const SForm& gat
             gemv(down_form, down_codes, down_scales, down_off, h_q8_0, h_q8k, out, n_ff, n_embd);
         }
     }
+    if (has_down_lora)
+        loopns::loop_lora_add(gate, (int) n_ff, out, (int) n_embd, lctx.pass, lctx.layer, loopns::LoopTarget::kShDown, 1, stream);
 
     // the per-token scalar gate, then the multiply.  Note the gate is computed from `x`, the ORIGINAL hidden
     // state, not from anything the expert produced.  The dot is the FP32-activation BF16 MMVF.
