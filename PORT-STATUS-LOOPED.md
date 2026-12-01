@@ -102,3 +102,16 @@ wie aleshas Strata-Fork (feat/looped-qwen4exp). Adapter: C:\Users\corov\Desktop\
   keine host-scalars brauchen — koennen sogar mit-captured werden wenn sie im stream liegen)
 - expert-pool/doorbell: die host-seitige expert-pipeline in session_loop erwartet layer-fortschritt —
   beim loop muss sie pro VISIT den physikalischen layer bedienen (gleiche expert-ids, wiederholte besuche)
+
+### CAPTURE-UMBau — exaktes design (session 2, implementierungsbereit aber nicht eingecheckt)
+In session_capture (session.cpp:339+):
+1. `loop_plan = build_loop_schedule(...)` wenn adapter geladen UND voller layer-range
+2. arrays `gr.execs/gr.posts` mit schedule-groesse statt n_layers allokieren (stock: identisch, pass=0)
+3. capture-schleife iteriert STEPS statt layer; pro step:
+   - `loop_step_context() = {true, stp.pass, stp.core_step, stp.layer}` VOR dem capture setzen (hook-kernels backen mit richtigen pass-weights ein)
+   - `gdn_point_at` auf stp.gdn_slot, qsa-state nach stp.qsa_slot waehlen (state-pointer backen ins graph!)
+   - mixer/workspace/snapshot-ops innerhalb des capture-streams VOR block_layer_pre einfuegen wenn flags gesetzt — stream-reihenfolge macht sie Teil des graphen, korrekt weil replay dieselbe reihenfolge faehrt
+   - snapshot-saves (save_anchor_after/save_mprev_after) ans ENDE des post-captures desselben steps
+4. gr.n = n_steps; session_replay/session_loop iterieren steps statt layers
+5. ACHTUNG split-mode arrays (preA/preB/preP) gleiche umindizierung
+6. GROSSTES RISIKO unveraendert: expert-pool/doorbell-logik in session_loop muss pro step physikalischen layer bedienen; die pool-pipeline ist auf layer-fortschritt optimiert — core-revisits bedeuten selbe expert-ids erneut. prefetch/miss-semantik pruefen!
