@@ -50,3 +50,44 @@ wie aleshas Strata-Fork (feat/looped-qwen4exp). Adapter: C:\Users\corov\Desktop\
 - production C:\Users\corov\Desktop\Basalt Edition NIEMALS anfassen — custom binary bleibt in basalt-src/bin
 - basalt-src war vorher dirty (serve/qfn_decode.cpp, qfn_finish.cpp, qfn_request.hpp modifiziert — production-patches, nicht clobbern!)
 - build: inc-build.bat (MSVC + CUDA 13.4, sm_120)
+
+
+## UPDATE nach Session 2 (Build GRÜN, committed auf Branch feat/looped-adapter-port)
+
+### Abgeschlossen seit dem ersten Stand
+- shared_expert-Hooks (kShGate/kShUp/kShDown) in kernels/shared_expert.cu — x_f32 wurde bereits durchgereicht,
+  De-Fusion des swiglu_q81-Pfades bei aktivem down-lora (gleiches Muster wie GDN)
+- prompt_session_layout extra slots (decode/session.cpp)
+- **basalt.exe baut grün, 0 Fehler** (150,7 MB). Flags parse-verifiziert.
+- zwei commits auf feat/looped-adapter-port
+
+### NEUE ARCHITEKTUR-ERKENNTNIS (kritisch für Fortsetzung!)
+1. **session_token ist NICHT der Produktionspfad.** Produktion läuft über `session_loop` — den Host-Loop
+   um die captured per-layer graphs, der auch den CPU-Expert-Pool verdrahtet. session_token hat KEINEN
+   pool-hook (--no-capture verweigert sogar ohne --no-pool, siehe load/token_path.cpp:128).
+2. **Konsequenz: die Loop-Integration muss in session_loop + session_capture erfolgen**, nicht (nur) in session_token.
+   Die session_token-Arbeit war trotzdem nötig: dieselben Hook-Punkte gelten überall, und capture backt sie ein.
+3. **Der Capture-Pfad ist freundlicher als befürchtet:** die graphs sind PER-LAYER. Der host loop kann sie
+   beliebig ordnen/wiederholen! Die Loop wird also zur schedule-getriebenen Replay-Iteration.
+4. **ABER: die Hook-Kernel unterscheiden sich pro Pass** (pre-folded per-pass LoRAs) ⇒ pro Core-Layer braucht
+   es Graph-VARIANTEN pro Pass: capture mit gesetztem loop_step_context(pass=p) erzeugt die Variante.
+   Bei T=2: 16 zusaetzliche Core-Layer-Graph-Varianten. Speicher tragbar.
+5. **loop_step_context wird zur CAPTURE-Zeit gelesen** (host-seitig) — im Replay ist alles gebacken. Korrekt so.
+
+### Exakte Restarbeit (Priorität)
+1. **session_capture/session_capture_token auf Schedule umstellen** (decode/session.cpp:325-440):
+   die capture-schleifen iterieren 0..n_layers — müssen build_loop_schedule folgen und pro (layer,pass)
+   varianten capturen; state-slots pro step waehlen; mixer/workspace ops zwischen den layer-graphen einfuegen
+2. **session_loop** (wo? — suchen, vermutlich decode/ oder load/): replay-iteration auf schedule umstellen,
+   gleiche slot-logik wie session_token portiert; expert-pool wiring pro step unveraendert (physikalischer layer!)
+   ACHTUNG: expert-serving/doorbell-logik erwartet layer-reihenfolge — core-layer wiederholen sich, das muss
+   mit der host-seitigen expert pipeline abgestimmt werden (groesstes Risiko!)
+3. **Prefill-Execution** (prefill/*): chunked prefill layer-loop auf schedule, hooks mit n_tok=chunkbreite,
+   loop_lora_add_f16 fuer f16-aktivierungen, mixer mit n_tok. strata-referenz: git show a264c208 -- engine/src/prefill/prefill.cpp
+4. **DANN erst validierung** via messfenster (produktion parken, test, restore)
+5. MTP-drafter/dflash taps: loop_tap_pass() beachten — draft-taps duerfen nur finale passes lesen
+
+### Validierungshürden
+- VRAM: produktion nutzt 23,1/24,5GB — loop braucht zusaetzlich state-slots+graphs+adapter (~1-2GB?)
+  ⇒ evtl --spec oder kv reduzieren im test
+- erste validierung mit --loop-passes 2 --spec 6 (strata-referenzkonfig)
