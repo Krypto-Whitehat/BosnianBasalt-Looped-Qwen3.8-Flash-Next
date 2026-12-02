@@ -17,8 +17,8 @@ float* loop_probe_buf() {
     static float* buf = [] {
         float* b = nullptr;
         if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
-            cudaMalloc(&b, 64 * 10240 * sizeof(float));
-            cudaMemset(b, 0, 64 * 10240 * sizeof(float));
+            cudaMalloc(&b, 128 * 10240 * sizeof(float));
+            cudaMemset(b, 0, 128 * 10240 * sizeof(float));
         }
         return b;
     }();
@@ -84,6 +84,21 @@ bool Verifier::WindowRecorder::run() {
         loopns::loop_step_context().pending_before = stp.pending_before ? 1 : 0;
     };
     const int64_t hcn = (int64_t) g.hc * g.n_embd;
+    if (loop_on) {   // window-start probe: the first pass-1 GDN slot's state before any layer of this window runs
+        for (const auto& stp2 : plan) {
+            if (stp2.pass == 1 && stp2.gdn_slot >= 0) {
+                SessionState& ssx = *v_.ss_;
+                const uint64_t gf = (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size +
+                                    (uint64_t) g.ssm_conv_channels * (g.ssm_d_conv - 1);
+                float* stx = ssx.gdn_state + (size_t) (stp2.gdn_slot - ssx.gdn_ord0) * gf;
+                loop_probe(96, stx, 10240, cs);
+                float* st0 = ssx.gdn_state + (size_t) (12 - ssx.gdn_ord0) * gf;   // pass-0 state of the same layer (gi 12 = layer 16)
+                loop_probe(97, st0, 10240, cs);
+                std::printf("GDNDBG winstart probe slot %lld\n", (long long) stp2.gdn_slot);
+                break;
+            }
+        }
+    }
     set_ctx(0);
     if (!pre(layer_of(0))) return false;
     for (int64_t s = 0; s < n_steps; ++s) {
@@ -118,6 +133,26 @@ bool Verifier::WindowRecorder::run() {
             if (plan[(size_t) s].pass == 1 && plan[(size_t) s].core_step >= 0 && plan[(size_t) s].core_step < 16) {
                 loop_probe(8 + plan[(size_t) s].core_step, v_.R_, hcn, cs);
                 loop_probe(24 + plan[(size_t) s].core_step, v_.bo_, hcn, cs);
+                if (plan[(size_t) s].core_step <= 3) {
+                    loop_probe(108 + plan[(size_t) s].core_step, v_.R_ + hcn, hcn, cs);   // token 1 nach cs0..cs3
+                    loop_probe(120 + plan[(size_t) s].core_step, v_.R_ + 2 * hcn, hcn, cs);   // token 2 nach cs0..cs3
+                    loop_probe(124 + plan[(size_t) s].core_step, v_.R_ + 5 * hcn, hcn, cs);   // token 5 nach cs0..cs3
+                }
+                if (plan[(size_t) s].core_step <= 3)
+                    loop_probe(112 + plan[(size_t) s].core_step, v_.inj2_, hcn, cs);   // inj2 nach cs0..cs3
+            }
+            // qkv-vergleich pass0/pass1 am ersten qsa-layer (19): attention-input-magnituden
+            if (plan[(size_t) s].pass == 1 && plan[(size_t) s].core_step == 3) {
+                loop_probe(56, v_.qcur_, hcn, cs);
+                loop_probe(57, v_.kcur_, hcn, cs);
+                loop_probe(58, v_.vcur_, hcn, cs);
+                loop_probe(59, v_.qfull_, hcn, cs);
+            }
+            if (plan[(size_t) s].pass == 0 && plan[(size_t) s].layer == 19) {
+                loop_probe(60, v_.qcur_, hcn, cs);
+                loop_probe(61, v_.kcur_, hcn, cs);
+                loop_probe(62, v_.vcur_, hcn, cs);
+                loop_probe(63, v_.qfull_, hcn, cs);
             }
         }
         if (s + 1 < n_steps) {
@@ -137,6 +172,11 @@ bool Verifier::WindowRecorder::run() {
                     loop_probe(4, v_.R_, hcn, cs);
                 if (nx.run_cross_pass_mixer && nx.pass == 1 && nx.core_step >= 0 && nx.core_step < 16)
                     loop_probe(40 + nx.core_step, v_.R_, hcn, cs);
+                if (nx.pass == 1 && nx.core_step == 0) {
+                    loop_probe(105, v_.R_ + hcn, hcn, cs);   // token 1 am pass-1-eintritt
+                    loop_probe(106, v_.R_ + 2 * hcn, hcn, cs);   // token 2 am pass-1-eintritt
+                    loop_probe(107, v_.R_ + 5 * hcn, hcn, cs);   // token 5 am pass-1-eintritt
+                }
             }
             if (!pre(layer_of(s + 1))) return false;
         }

@@ -1,5 +1,7 @@
 #include "common.hpp"
 #include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
+
+extern void basalt_loop_probe_pub(int slot, const float* dev, int64_t floats, cudaStream_t cs);
 #include "record.hpp"
 #include "expert_plan.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
@@ -187,11 +189,16 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
             bf16_gemv_fp32_mmvf(v_.mixed_ + t * N, (const uint16_t*) wik->data, idx_raw + t * ID, (int) N, (int) ID, cs);
         stamp(l, 7);
         dense_proj(32, wk->native_type, wk->native_data, v_.xq_, v_.kcur_, (int) N, (int) (NKV * HD), n, cs);
+        const bool probe_p1qsa = loop_on && lctx.pass == 1 && lctx.core_step == 3;
+        if (probe_p1qsa) { basalt_loop_probe_pub(98, v_.kcur_, 10240, cs); basalt_loop_probe_pub(102, xm, 10240, cs); }
         if (has_k_l)
             loopns::loop_lora_add(xm, (int) N, v_.kcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK, n, cs);
+        if (probe_p1qsa) basalt_loop_probe_pub(99, v_.kcur_, 10240, cs);
         dense_proj(32, wv->native_type, wv->native_data, v_.xq_, v_.vcur_, (int) N, (int) (NKV * HD), n, cs);
+        if (probe_p1qsa) basalt_loop_probe_pub(100, v_.vcur_, 10240, cs);
         if (has_v_l)
             loopns::loop_lora_add(xm, (int) N, v_.vcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV, n, cs);
+        if (probe_p1qsa) basalt_loop_probe_pub(101, v_.vcur_, 10240, cs);
     }
     if (fused_pre || fused_q4) {
         kv_post(kv_post_args(), cs);

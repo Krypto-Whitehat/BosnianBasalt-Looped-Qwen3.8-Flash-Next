@@ -207,6 +207,8 @@ void session_zero(SessionState& s, const ModelGeometry& g, const float* R_init, 
     }
     // every owned GDN layer's recurrence and conv history
     cudaMemsetAsync(s.gdn_state, 0, (size_t) s.gdn_alloc * gdn_state_floats(g) * 4, cs);
+    if (std::getenv("BASALT_LOOP_ZERODBG") != nullptr)
+        std::fprintf(stderr, "ZERODBG gdn_state=%p alloc=%lld floats=%llu ord0=%lld\n", (void*) s.gdn_state, (long long) s.gdn_alloc, (unsigned long long) gdn_state_floats(g), (long long) s.gdn_ord0);
     // and every owned QSA layer's cache and indexer
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_state_zero(s.qsa_states[s.qsa_ord0 + j], g, stream);
     // **AND THE PLE'S CONV HISTORY AND TOKEN WINDOW.**  A sequence that started with a warm history would
@@ -278,6 +280,8 @@ void prompt_session_carve(const ModelGeometry& g, int64_t max_cells, int64_t k, 
 void prompt_session_clear(SessionState& s, const ModelGeometry& g, void* stream) {
     cudaStream_t cs = (cudaStream_t) stream;
     cudaMemsetAsync(s.gdn_state, 0, (size_t) s.gdn_alloc * gdn_state_floats(g) * 4, cs);
+    if (std::getenv("BASALT_LOOP_ZERODBG") != nullptr)
+        std::fprintf(stderr, "ZERODBG gdn_state=%p alloc=%lld floats=%llu ord0=%lld\n", (void*) s.gdn_state, (long long) s.gdn_alloc, (unsigned long long) gdn_state_floats(g), (long long) s.gdn_ord0);
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_prompt_state_clear(s.qsa_states[s.qsa_ord0 + j], g, stream);
     cudaMemsetAsync(s.ple_hist, 0, (size_t) ple_hist_bytes(), cs);
     s.ple_prev[0] = -1;

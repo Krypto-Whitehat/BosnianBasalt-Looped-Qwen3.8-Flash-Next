@@ -1305,6 +1305,20 @@ void loop_lora_add(const float* x, int x_ld, float* y, int y_ld, int pass, int64
                    int n_tok, void* stream) {
     static const bool all_ablate = std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loraoff.on", "r") != nullptr;
     if (all_ablate) return;
+    // selektiv-ablation: lora-skip.txt enthaelt target-namen (z.B. kQsaQ kGdnQkv kMoeGate), einmalig zur capture-zeit gelesen
+    static const unsigned long long skip_mask = [] {
+        unsigned long long m = 0;
+        if (FILE* f = std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/lora-skip.txt", "r")) {
+            char w[64];
+            while (std::fscanf(f, "%63s", w) == 1) {
+                for (int t = 0; t < (int) LoopTarget::kCount; ++t)
+                    if (std::strcmp(w, target_suffix((LoopTarget) t)) == 0) { m |= 1ull << t; break; }
+            }
+            std::fclose(f);
+        }
+        return m;
+    }();
+    if (skip_mask & (1ull << (int) target)) return;
     const LoopLoraPair* lp = g_pub.lora(pass, layer, target);
     if (!lp || n_tok <= 0) return;
     LoopAdapterStore& st = current_store();

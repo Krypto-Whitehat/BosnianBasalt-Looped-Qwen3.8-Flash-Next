@@ -6,10 +6,10 @@
    "alias": "looptest",
    "gpu": "0",
    "max-context": 8192,
-   "kv": "int8",
    "kv-resident": 2048,
    "vision": "off",
-   "parallel": 1
+   "parallel": 1,
+   "kv": "int8"
   }
  ],
  "engine": {
@@ -18,7 +18,7 @@
   "vram-reserve-mib": 896,
   "rope-scaling": "yarn",
   "rope-scale": 2,
-  "spec": 6,
+  "spec": 1,
   "mtp-max-t": 8,
   "route-tail-skip": 7,
   "route-prior": true,
