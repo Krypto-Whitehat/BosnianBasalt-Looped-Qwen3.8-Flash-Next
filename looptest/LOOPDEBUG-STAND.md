@@ -95,3 +95,5 @@ alle Zugriffe auf qkv_L_/h_L_/gate_L_/beta_L_ in record_gdn.cpp UND in den
 dec_gdn_rec-Kernels selbst (die Kernel bekommen die Slot-Zeiger — aber indizieren
 sie intern korrekt zeilenweise?). Ausserdem: die Commit-Kernel schreiben
 conv-back in die States — conv_offsets/tail pro Slot pruefen.
+
+HINWEIS: bin/basalt.exe enthaelt noch den PDL-off-Teststand — vor weiteren Tests neu bauen (cmd //c inc-build.bat), der Patch ist im Source revertiert.
