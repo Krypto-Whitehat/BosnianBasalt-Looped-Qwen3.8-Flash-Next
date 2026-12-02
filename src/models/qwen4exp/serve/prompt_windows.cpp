@@ -134,7 +134,7 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                             }
                             std::fprintf(f, "loopdiag p1qsa-%s: norm %.6g max %.6g bad %lld\n", kvps[z].nm, std::sqrt(accz / 10240.0), (double) mxz, (long long) badz);
                         }
-                                                for (int sl4 = 105; sl4 < 128; ++sl4) {
+                                                for (int sl4 = 105; sl4 < 146; ++sl4) {
                             
                             double acc4 = 0; int64_t bad4 = 0; float mx4 = 0;
                             for (int x = 0; x < 10240; ++x) {
