@@ -134,3 +134,29 @@ ZU PRUEFEN (Prioritaet):
    geladen — was ist hin fuer das erste Verify-Fenster nach der Prompt-Ingestion?)
 5. Vergleich Referenz-Zeile 1821-1841: gr_write_multi/native_gr_post_multi
    vs. Basalts per-token gr_write-Schleife in der materialize-Logik.
+
+## UPDATE 02.12. 21:00 — DURCHBRUCH: Token-Count-Abhaengigkeit + Crash-Ursache
+
+1. **spec=2 (T=2-Fenster): ALLE Pass-1-Layer cs0-cs15 GESUND** (norms 0.71-0.96,
+   bad 0) — die Explosion ist token-count-abhaengig: T=1 gesund, T=2 gesund,
+   T=6 korrupt. Der Bug schlaegt irgendwo bei n>2 zu — die Referenz prozessiert
+   in 2er-Gruppen und triggert ihn NIE!
+2. **Der Decode-Crash ist sondeninduziert**: ohne loopdiag.on kein Crash,
+   mit Sonden reproduzierbar EXCEPTION_ACCESS_VIOLATION. Der Crash ist KEIN
+   Loop-Bug — die Sonden-Infrastruktur selbst (readout oder 192-slot-Puffer)
+   verursacht ihn. Loop-Tests IMMER ohne loopdiag.on fuer Output-Pruefung.
+3. **Output auch bei gesunden Layern garbage ('!!!!!')** — das zweite
+   unabhaengige Problem: Decode-Phase oder Head-Pfad. Die Sonden decken nur
+   die PROMPT-INGESTION ab — die Decode-Phase selbst war nie beobachtet!
+4. METHODENFALLE: p1layer-Sonden kopieren hcn floats ab R_ = nur TOKEN 0!
+   Die multi-token-Korruption (token 2+) ist darin unsichtbar. "Gesunde"
+   p1layer-Werte belegen nur Token 0. Fuer echte Abdeckung per-token-Sonden.
+
+NAECHSTE SCHRITTE (neu priorisiert):
+1. Decode-Phase untersuchen: was passiert nach der Prompt-Ingestion beim
+   ersten generierten Token — head/logits/sampling mit gesundem R?
+2. Der n>2-Bug weiterhin real: bei spec=6 explodiert es. Kernel mit
+   token-count-abhaengiger Indizierung im Pass-1-Pfad finden (Kandidaten:
+   gdn_step_norm_multi, conv, mmvf_multi, hc/gr-Kernel bei n>2).
+3. Wenn Decode bei spec=2 funktionieren wuerde, waere der Loop nutzbar —
+   der Output-Bug ist der letzte Blocker fuer die eigentliche Aufgabe!
