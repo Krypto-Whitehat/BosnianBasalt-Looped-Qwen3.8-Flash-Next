@@ -270,3 +270,18 @@ Offene Kernfrage: was unterscheidet T=2 (sauber) von T=3 (korrupt)? Die token-se
 - Sonden-Breitenfalle: inj2-Sonden (112-115) lesen hcn=10240 floats, inj2 ist nur [T][hc]=24 floats — ALLE inj2-Werte sind OOB-Artefakte, nicht interpretierbar!
 - p1layer/p1bo/p1mix-Sonden messen nur token 0 (hcn floats = eine Zeile)
 - mixeroff.on geloescht — alle Ablations inaktiv
+
+
+## Pass-Transition-Sonden bei T=2 (2026-06-23, Ende) — Pass-1 komplett gesund!
+
+T=2-Lauf, named probes (slots 0-6):
+- anchor-p0: 0.693, R-mprev-p0: 0.925, mprevcopy-p0: 0.925 (kopie exakt)
+- R-post-workspace: 0.697, R-post-crosspass: 0.721
+- **R-mprev-p1: 0.961 — Pass-1 endet mit endlichem, plausiblem R!**
+- R-mprev-p2: 0 (korrekt — num_passes=2, es gibt keinen pass 2; passes sind 0 und 1!)
+
+**Konsequenz: die gesamte Loop-Core-Mathe (beide Paesse) ist bei T=2 gesund.** Der garbage-Output entsteht danach — in der Coda-Schicht-Sequenz oder dem Head-Input-Pfad.
+
+Verdaechtige Struktur im Coda-Schedule: die Coda-Schichten laufen mit `pass = 0` und `base_gdn/base_qsa`-Slots — sie teilen die Pass-0-State-Ordinale. Zu pruefen: liest die Coda die Pass-1-Endwerte als Input oder ueberschreibt der pass=0-Kontext die R-Zeilen mit Vererbtem?
+
+Weitere offene Punkte: slot 7 (final-coda-entry) wird in der Auslese gar nicht gelesen (names hat nur 7 Eintraege 0-6). Der Head-Input in record_head.cpp im Loop-Modus ist nie auditiert worden — welche Zeilen (welcher Pass) der Head liest.
