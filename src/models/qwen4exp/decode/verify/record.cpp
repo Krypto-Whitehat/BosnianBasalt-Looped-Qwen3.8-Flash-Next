@@ -17,8 +17,8 @@ float* loop_probe_buf() {
     static float* buf = [] {
         float* b = nullptr;
         if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
-            cudaMalloc(&b, 24 * 10240 * sizeof(float));
-            cudaMemset(b, 0, 24 * 10240 * sizeof(float));
+            cudaMalloc(&b, 56 * 10240 * sizeof(float));
+            cudaMemset(b, 0, 56 * 10240 * sizeof(float));
         }
         return b;
     }();
@@ -114,8 +114,10 @@ bool Verifier::WindowRecorder::run() {
                 loop_probe(5, v_.R_, hcn, cs);
             if (plan[(size_t) s].save_mprev_after && plan[(size_t) s].pass == 2)
                 loop_probe(6, v_.R_, hcn, cs);
-            if (plan[(size_t) s].pass == 1 && plan[(size_t) s].core_step >= 0 && plan[(size_t) s].core_step < 16)
+            if (plan[(size_t) s].pass == 1 && plan[(size_t) s].core_step >= 0 && plan[(size_t) s].core_step < 16) {
                 loop_probe(8 + plan[(size_t) s].core_step, v_.R_, hcn, cs);
+                loop_probe(24 + plan[(size_t) s].core_step, v_.bo_, hcn, cs);
+            }
         }
         if (s + 1 < n_steps) {
             if (loop_on) {
@@ -126,12 +128,14 @@ bool Verifier::WindowRecorder::run() {
                     cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
                 if (nx.run_workspace_entry)
                     loopns::loop_workspace_entry(v_.loop_anchor_, v_.loop_mprev_, v_.R_, nx.pass - 1, T, cs);
-                if (nx.run_cross_pass_mixer)
+                if (nx.run_cross_pass_mixer && std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/mixeroff.on", "r") == nullptr)
                     loopns::loop_cross_pass_mixer(v_.R_, v_.loop_mprev_, v_.R_, nx.pass - 1, nx.core_step, T, cs);
                 if (nx.run_workspace_entry)
                     loop_probe(3, v_.R_, hcn, cs);
                 else if (nx.run_cross_pass_mixer && nx.pass == 1 && nx.core_step == 1)
                     loop_probe(4, v_.R_, hcn, cs);
+                if (nx.run_cross_pass_mixer && nx.pass == 1 && nx.core_step >= 0 && nx.core_step < 16)
+                    loop_probe(40 + nx.core_step, v_.R_, hcn, cs);
             }
             if (!pre(layer_of(s + 1))) return false;
         }

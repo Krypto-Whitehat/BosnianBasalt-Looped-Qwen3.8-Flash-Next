@@ -26,7 +26,7 @@
   "answer-room": "auto",
   "expert-profile": "C:/Users/corov/Desktop/Basalt Edition/learned-gsq-rco.prof",
   "loop-adapter": "C:/Users/corov/Desktop/strata-win/looped-strata/weights/hf/ckpt_final.safetensors",
-  "loop-passes": 3,
+  "loop-passes": 2,
   "kv-resident": 2048
  },
  "server": {

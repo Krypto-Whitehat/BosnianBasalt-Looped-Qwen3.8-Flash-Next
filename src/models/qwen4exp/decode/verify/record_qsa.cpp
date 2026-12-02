@@ -35,6 +35,12 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
     const bool has_v_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV);
     const bool has_o_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO);
     const bool has_qsa_l = has_q_l || has_k_l || has_v_l || has_o_l;
+    // ablation: qsaoff.on schaltet die qsa-lora-hooks aus (diagnose, capture-zeit)
+    static const bool qsa_ablate = std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/qsaoff.on", "r") != nullptr;
+    if (qsa_ablate) {
+        const_cast<bool&>(has_q_l) = false; const_cast<bool&>(has_k_l) = false;
+        const_cast<bool&>(has_v_l) = false; const_cast<bool&>(has_o_l) = false;
+    }
     const int64_t qi = loop_on ? lctx.qsa_slot : qsa_idx[(size_t) l];   // state ordinal (per pass)
     const QsaState& st = ss.qsa_states[qi];
     const WeightRef *wik = need(v, "indexer.k_proj.weight", err), *wq = need(v, "attn_q.weight", err),

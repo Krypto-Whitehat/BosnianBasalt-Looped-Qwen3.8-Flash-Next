@@ -396,3 +396,63 @@ zeigt sich erst nach dem Fold in Layer 20. Konkrete naechste Schritte:
    indexer block_pos/tail-Evolution im Revisit, position semantics
 3. Kandidaten-Restliste: QSA-Indexer-Auswahl liest falsche Bloecke im Revisit-Slot;
    qsa_positions/steps je Slot; sh_expert/sh-lora pfad (kShGate/kShUp/kShDown hooks)
+
+## 2026-12-02 (Session 5) — bo_-Sonden: Explosion entsteht IN Layer 20, nicht vererbt
+
+### Neue Messdaten (diag13)
+```
+p1layer 3 (QSA 19): R 0.725 bad 0, bo 0.0113 bad 0   ← layer 19 komplett gesund!
+p1layer 4 (GDN 20): R 8.6e+10, bo 1.5e+11 bad 2319   ← layer 20s eigene rechnung explodiert
+```
+Layer 19 (QSA) produziert gesunde Outputs — die Explosion entsteht INNERHALB der
+Layer-20-Ausfuehrung. GDN-Layer 16-18 identischer Typ bleiben gesund.
+
+### Widerlegt in dieser Session (kostenlose statische Checks)
+- Adapter-Gewichte core_steps.0-5: alle max < 0.11, kein NaN — checkpoint gesund
+- mixer delta_kappa alle steps: max ~0.02 — gesund
+- qsa_state_zero nullt KV-pools, idx_tail, idx_dead, idx_pooled — auch extra-slots
+- Hook-Struktur uniform: GDN-steps = linear_attn.*, QSA-steps = self_attn.*, alle + mlp.gate/shared_expert
+
+### Verbl. Hypothesen (p1mix-Sonden diskriminieren in diag14)
+- H-A: mixer[4]-output korrupt (obwohl gewichte gesund → dann inputs/mprev-korruption durch OOB)
+- H-B: fold-inj2-injektion des QSA-writes korrupt (inj2 nicht durch bo-sonden erfasst!)
+- H-C: layer-19-pass-1 schreibt OOB in GDN-state von layer 20 (page_table/kv_append der extra-slots)
+- H-D: strata indexiert GDN-scratch per SLOT-ordinal (gi = stp.gdn_slot, verify.cpp:1937) mit
+  nG+extras-sizing, basalt per physischem ordinal mit basis-sizing — semantik-differenz offen
+
+## 2025-12-02 (Session 3): Ablations-Matrix — die LoRA-Hook-Ausführung ist die Korruptionsquelle, alle Integrationsdetails verifiziert
+
+### Die entscheidende Ablation-Matrix (jede Zeile ein Testzyklus, Sonden an allen Pass-1-Layern)
+
+| Konfiguration | Ergebnis |
+|---|---|
+| Referenz (alles aktiv, passes=3) | Layer 16-19 gesund (0.715-0.725), Explosion ab Layer 20 (8.6e+10) |
+| Mixer ablatiert | Explosion wandert zu Layer 19 — der Mixer MASKIERT die R-Korruption nur (er überschreibt R frisch) |
+| Mixer + QSA-Hooks ablatiert | Explosion an Layer 18 — Zündkpunkt wandert je nach Konfiguration |
+| **Mixer + ALLE LoRA-Hooks ablatiert** | **ALLE Pass-1-Layer gesund (0.712 durchgehend, inkl. QSA-Layer 19!)** |
+| passes=2 (Referenz-Produktionseinstellung) | identische Korruption — Pass-Anzahl entfällt als Ursache |
+
+### Bewiesene Schlussfolgerungen
+
+1. **Revisit-Mechanik ist sauber**: Workspace-Entry, Extra-State-Slots, Attention-Mechanik der Pass-1-Slots, HC-Materialisierung — alles numerisch gesund (Test 4).
+2. **Die loop_lora_add-Ausführung ist die Korruption.** Der Early-Return-Test ist airtight: die Ablation ließ den de-fused Pfad aktiv (has_qsa_l blieb true), nur die Kernel wurden übersprungen.
+3. Die Korruption ist **diffus-systematisch** über alle Hook-Typen: klein genug, dass Layer 16-18 oberflächlich gesund wirken, aufschaukelnd über 2-4 Layer bis zur Explosion.
+4. **Adapter-Fakten** (ckpt_final.json): trainiert für num_passes=4, lora_alpha=32/rank=16 (Scale 2.0, in b_eff eingebacken), per_pass_conditioning, lora_moe_router=true, coda_lora_layers=8, mixer/entry_rank=128. dflash_bridges sind trainingsseitig — die Engine nutzt sie nicht (in keiner der beiden Engines vorhanden).
+
+### Ausgeschlossen in dieser Session (alle gegen Strata verifiziert)
+
+- Kernel-Datei loop_adapter.cu ist exakte Transkription (Diff: nur Namespace)
+- lora()-Lookup-Indizierung inkl. pass-1-Basis und Coda/pass-0-Guards identisch
+- num_passes-Semantik + clamp_slot-Clamping der pass_delta/rem_delta-Slots
+- Hook-Positionen: kQsaQ vor q/gate-Split+norm_rope auf qfull (NH*2*HD), kQsaK/V vor norm_rope auf kcur/vcur, kMoeGate nach Router-GEMV vor top10 — alle übereinstimmend
+- xm=v_.mixed_ contiguous [T,N], stride N; n=T in verify; Streams sequentiell (qsaf_wide hat !has_qsa_l)
+- gr_write-Materialisierungs-Argumente identisch zu record_moe:208; GrShapes{n_embd,hc,hc_lr}
+- lora_alpha wird vom Loader selbst aus dem Sidecar-JSON gelesen (ckpt_final.json vorhanden)
+- dflash_bridges entfallen (trainingsseitig, in keiner Engine implementiert)
+
+### Verbleibende Verdächtige (gerankt für nächste Session)
+
+1. **Router-Logits-Geometrie**: NE=512 — der Router-Hook schreibt in logits_ mit stride NE. Wenn logits_ im Verify nicht [T,NE] contiguous ist oder die Fusion (w_sgi-Aux-Pfad) bei aktivem Hook nicht de-fused, landet das Delta falsch. HINWEIS: strata konditioniert `w_sgi` auf `!has_gate_l` — die LFUSE-Fusion muss bei Hook deaktiviert sein. Basalts record_layer.cpp:134-137 hat has_gate_l — aber ob alle Fusionspfade es respektieren, ist nicht verifiziert.
+2. **Doppelte/verschachtelte Hook-Ausführung in Restfusionspfaden**: irgendein fused-Zweig, der bei aktiven Hooks weiterläuft und die Projektion doppelt oder in falscher Reihenfolge rechnet.
+3. **Direkte Delta-Vermessung** (nächster Sonden-Schritt): Norm der Hook-Ausgabe (z.B. logits nach Router-Hook, qkv nach QkvHook) in Pass 1 Layer 16 — hook-on vs hook-off. Delta sollte O(1) sein bei alpha/rank=2. Wenn riesig oder NaN: direkte Hook-Miscomputation, dann Geometrie der betroffenen Tensoren im Detail.
+4. **xkcd-Test der letzten Instanz**: strata-engine mit identischer Sonden-Instrumentierung — Ground truth pro Layer.

@@ -60,9 +60,9 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                                  (long long) q, T, std::sqrt(acc / (double) h.size()), (long long) bad);
                     extern float* basalt_loop_probe_buf_host();
                     const float* pb_dev = basalt_loop_probe_buf_host();
-                    static float pb_host[24 * 10240];
+                    static float pb_host[56 * 10240];
                     const float* pb = nullptr;
-                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 24 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
+                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 56 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
                         pb = pb_host;
                     if (pb != nullptr && q == 0) {
                         const char* names[7] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2"};
@@ -81,6 +81,18 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                                 if (!std::isfinite(xv)) ++bad3; else acc3 += (double) xv * xv;
                             }
                             std::fprintf(f, "loopdiag p1layer %d: norm %.6g bad %lld\n", s, std::sqrt(acc3 / 10240.0), (long long) bad3);
+                            double acc4 = 0; int64_t bad4 = 0;
+                            for (int x = 0; x < 2560; ++x) {
+                                const float xv = pb[(size_t) (24 + s) * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad4; else acc4 += (double) xv * xv;
+                            }
+                            std::fprintf(f, "loopdiag p1bo %d: norm %.6g bad %lld\n", s, std::sqrt(acc4 / 2560.0), (long long) bad4);
+                            double acc5 = 0; int64_t bad5 = 0;
+                            for (int x = 0; x < 10240; ++x) {
+                                const float xv = pb[(size_t) (40 + s) * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad5; else acc5 += (double) xv * xv;
+                            }
+                            std::fprintf(f, "loopdiag p1mix %d: norm %.6g bad %lld\n", s, std::sqrt(acc5 / 10240.0), (long long) bad5);
                         }
                     }
                     std::fclose(f);

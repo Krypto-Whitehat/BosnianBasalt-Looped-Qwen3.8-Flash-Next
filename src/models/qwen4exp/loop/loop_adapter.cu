@@ -1303,6 +1303,8 @@ void loop_cross_pass_mixer(const float* x, const float* m_prev, float* R_out, in
 
 void loop_lora_add(const float* x, int x_ld, float* y, int y_ld, int pass, int64_t layer, LoopTarget target,
                    int n_tok, void* stream) {
+    static const bool all_ablate = std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loraoff.on", "r") != nullptr;
+    if (all_ablate) return;
     const LoopLoraPair* lp = g_pub.lora(pass, layer, target);
     if (!lp || n_tok <= 0) return;
     LoopAdapterStore& st = current_store();
@@ -1335,6 +1337,7 @@ void loop_lora_add(const float* x, int x_ld, float* y, int y_ld, int pass, int64
 
 void loop_lora_add_f16(const uint16_t* x_f16, int x_ld, float* y, int y_ld, int pass, int64_t layer,
                        LoopTarget target, int n_tok, void* stream) {
+    if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loraoff.on", "r") != nullptr) return;
     const LoopLoraPair* lp = g_pub.lora(pass, layer, target);
     if (!lp || n_tok <= 0) return;
     LoopAdapterStore& st = current_store();
