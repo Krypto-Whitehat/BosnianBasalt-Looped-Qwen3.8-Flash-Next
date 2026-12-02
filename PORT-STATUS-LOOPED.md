@@ -192,3 +192,54 @@ Probe-Arena auf das zu kleine bytes_needed, carve laeuft immer ueber, Fit schlae
 Fix: bytes_needed zaehlt die zwei T*D-Buffer jetzt konditional auf loop_adapter().loaded() mit.
 Lektion: jede carve-Aenderung muss bytes_needed spiegeln.
 Nebenbefund: Produktions-Waechter respawned die Produktion waehrend Messfenstern — Wächter mitparken!
+
+
+## VALIDIERUNGS-ENDPUNKT (02.12.2025, ~02:40) — decode replay hang
+
+Messfenster-Ergebnisse mit Fix-Build (5c58362):
+- T1 STOCK-Kontrollarm: 4/4 PASS, 4154 tokens (zugtreffen 3081) — nahezu exakt die Strata-Referenzwerte
+  (4016/3096). Der Custom-Build ist im stock-Pfad numerisch unveraendert. Crash-Familie conversation-cache
+  tritt NUR mit loop-Adapter auf, nicht stock (mit cache-keys crasht auch stock — separate Regression, s.u.)
+- T2 LOOPED: Adapter laedt korrekt (T=3 core=[16,32) coda=8 hooks=350 mode=gated_workspace).
+  Prefill-fit OK nach bytes_needed-Fix. Verify-Capture OK: 673 programmatic dependent launches pro window
+  (stock ~halbe — die zusaetzlichen sind die loop passes + mixer ops im Graphen, wie designed).
+  ABER: 'the GPU did not finish a released window: ending without the CUDA teardown' — der REPLAY des
+  looped window haengt. Vermutung: doorbell-Protokoll/schedule-alignment — die host-seitige serve-Schleife
+  wartet auf doorbell-position k mit plan[k].layer, aber reihenfolge/timing der doorbell-writes im
+  schedule-getriebenen Graphen stimmt evtl. nicht mit der host-erwartung ueberein. Alternativ: mixer-ops
+  im capture lesen/schreiben falsche buffer (R_anchor/R_mprev lifetime), oder expert-pool-deadlock.
+- EAGER-PFAD IST TOT: '--no-capture runs session_token, which has NO CPU expert pool hook' — der eager
+  Pfad kann dieses MoE-Modell prinzipiell nicht serven. Validierung muss ueber verify-windows laufen.
+
+NAECHSTE SESSION — konkreter debugging-plan:
+1. serve_poll/execution.cpp: doorbell-write-reihenfolge im capture vs host-wait-reihenfolge im replay
+   verifizieren. Der graph schreibt doorbells in SCHEDULE-reihenfolge (layer 16,17,...,31,16,17,...),
+   host muss in derselben reihenfolge warten UND dem pool den physikalischen layer durchreichen (passiert
+   bereits via t->d.layers). Pruefen: wartet host auf position k oder layer l? Muss position-in-schedule sein.
+2. Test mit --loop-passes 2 (weniger schedule-steps) eingrenzen.
+3. Diag: cuda-gdb oder printf im doorbell-wait; alternativ stream-capture der mixer-ops isolieren
+   (mixer ops VOR capture auf host-seite testen?).
+4. Stand ist committed: 5c58362 auf feat/looped-adapter-port. Alle infra + fixes drin.
+5. Auch offen: conversation-cache regression betrifft stock+cache-keys ebenfalls (T1 crashte nach 2 requests
+   MIT cache-keys, ohne keys 4/4 ok). Ev. gleiche geometrie-validation-ursache auch im restore-pfad.
+
+
+## DOORBELL-ANALYSE (fuer die naechste Session, 02.12.2025)
+
+Gepruefte Fakten:
+- doorbell_publish_res_kernel INKREMENTIERT seq read-modify-write ueber PCIe pro execution — ordinal nach
+  Ausfuehrungsreihenfolge, NICHT physikalischer layer. Revisits erzeugen also korrekte monotone Sequenz,
+  SOLANGE jeder schedule-step genau einmal ringt.
+- Host (execution.cpp serve_poll) wartet monoton want=k+1, iteriert loop_plan schedule-positionen,
+  reicht physikalischen layer korrekt an pool weiter (t->d.layers).
+- Die Fehlermeldung 'GPU did not finish a released window' ist ein TEARDOWN-SYMPTOM, nicht der root error —
+  das window wurde vorher abgebrochen. Der eigentliche erste fehler steht frueher im log (nicht das
+  timeout-format 'timed out at layer' — also evtl. kein doorbell-stall, sondern frueherer abort!).
+- capture: 608 launches (1-token window) vs 673 (2-6 token) — differenz pruefen.
+- WICHTIGER VERDACHT: nicht jeder schedule-step ringt zwingend — ar_on()/device_plan_/zero-doorbell-pfade
+  und side-stream-gabelungen (sh_fork, dm) koennten einzelne doorbells ueberspringen oder doppelt ringen.
+  Invariante die stimmen muss: anzahl doorbell-increments im capture == anzahl schedule-steps pro window.
+  Debug-ansatz: in record.cpp beim capture zaehlen welche steps doorbell_publish_res erreichen vs plan.size().
+- Zusaetzlich ungeprueft: resident_plan positions-argument '(uint32_t)(l - v_.lb_ + 1)' ist linear-position
+  im window — bei revisits kollidieren positionen (layer 16 pass1 und pass2 liefern denselben wert).
+  Bedeutung des arguments im device-plan pfad pruefen (skip_-indexierung?).
