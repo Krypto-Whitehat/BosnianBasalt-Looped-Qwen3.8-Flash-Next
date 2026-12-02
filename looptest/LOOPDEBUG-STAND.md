@@ -69,3 +69,29 @@ Output trotzdem garbage — ZWEI unabhaengige Probleme!).
 - exe liegt in `bin/basalt.exe` — Zeitstempel VOR jedem Test pruefen!
 - Zombie-Server vor Link killen; Ports per PID killen
 - loopdiag.on aktiviert Sondenpuffer; readout in prompt_windows.cpp
+
+
+## UPDATE 02.12. 19:55 — PDL exonariert, Korruption BIT-DETERMINISTISCH
+
+Test mit hart deaktiviertem PDL (`pdl_try = false` in capture.cpp/batch_capture.cpp,
+Patch-Marker `PDLOFF-TEST` — rueckgaengig machen!): Korruption IDENTISCH,
+bit-exakt dieselben Werte (cs4: 8.62187e+10 bad 9276) wie mit PDL.
+
+Daraus folgt zwingend:
+1. **KEINE Race** — Races sind nicht-deterministisch, diese Werte reproduzieren
+   sich bit-exakt ueber Serverstarts hinweg.
+2. **Deterministischer OOB-Write oder systematisch falsche Indizierung.**
+   Das Migrations-Muster (cs2/cs3/cs4 ueber Builds) bedeutet dann: der Write
+   trifft eine feste absolute Speicherregion; welcher Pass-1-Scratch dort liegt,
+   haengt vom Layout ab. Die Sonden selbst verschieben das Layout!
+3. gate bad 48 = exakt HV (v_heads) — die Korruption trifft genau eine
+   Tokenzeile des gate-Buffers oder genau einen Head-Satz.
+
+NAECHSTER SCHRITT (hoechste Prioritaet): die qkv/gate/hb/beta/z/y/bo/xq-Scratch-
+Indizierung in Pass-1 multi-token auf Zeilenstride-Fehler pruefen — ein Kernel,
+der mit physischem statt Slot-Ordinal (oder umgekehrt) oder mit T statt MT
+indiziert, schreibt deterministisch in fremde Regionen. Kandidaten abgleichen:
+alle Zugriffe auf qkv_L_/h_L_/gate_L_/beta_L_ in record_gdn.cpp UND in den
+dec_gdn_rec-Kernels selbst (die Kernel bekommen die Slot-Zeiger — aber indizieren
+sie intern korrekt zeilenweise?). Ausserdem: die Commit-Kernel schreiben
+conv-back in die States — conv_offsets/tail pro Slot pruefen.
