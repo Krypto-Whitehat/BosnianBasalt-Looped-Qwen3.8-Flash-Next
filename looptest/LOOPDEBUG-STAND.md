@@ -232,3 +232,16 @@ Token 1 ist am pass-1-Eintritt (slot 105) bereits 8x gegenueber tokens 2/5 erhoe
 2. inj2-Zeilen pro token sondieren (welche Zeilen zuerst nonfinite)
 3. Die Referenz: wie schreibt strata den inject bei den 2er-Token-Gruppen — wenn dort pro Gruppe frisch akkumuliert wird, Basalt aber fensterweit, ist das der strukturelle Unterschied
 4. spec=3/4/5 testen — exakte token-count-Schwelle der Korruption
+
+
+## Schwelle gepinnt + differenziertes Bild (2026-06-23, spaet)
+
+- T=2: alle Layer sauber (aber Output garbage — separates Problem)
+- T=3: cs0-cs3 sauber, cs4 explodiert (token-0-Sonde). **Zeilen 1+ bleiben bei T=3 durch cs0-cs3 ENDLICH** (token1 max 6.28, token2 max 0.9 — konstant ueber alle cs!)
+- T=4/T=6: cs4 explodiert; bei T=6 zusaetzlich Zeilen-1+-Explosion ab cs2-Writeback
+
+Differenzierung: das cs2-Zeilen-1+-Blowup ist ein T=6-spezifischer Verstaerker. Der konstante Anker ueber alle korrupten Konfigurationen ist **cs4 (L20, GDN) bzw. cs3 (QSA)**.
+
+Wichtig: token 1 max 6.28 ist bei T=3 KONSTANT ueber cs0-cs3 — der "erhöhte" Wert ist offenbar der NORMALE pass-1-Eintrittszustand fuer token 1, keine Korruption. Die Magnituden sind nicht vergleichbar korrupt.
+
+Offene Kernfrage: was unterscheidet T=2 (sauber) von T=3 (korrupt)? Die token-sequenzielle State/History-Verkettung in GDN (conv-history + recurrence-state ueber Fenstertokens) ist der einzige Mechanismus, der fenstergroessen-abhaengig ist. Bei T=2 nur ein Verkettungsschritt, bei T=3 zwei.
