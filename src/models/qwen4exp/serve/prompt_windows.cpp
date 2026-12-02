@@ -143,7 +143,15 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                             }
                             std::fprintf(f, "loopdiag aux-slot %d: norm %.6g max %.6g bad %lld\n", sl4, std::sqrt(acc4 / 10240.0), (double) mx4, (long long) bad4);
                         }
-for (int s = 56; s < 64; ++s) {
+for (int sl5 = 8; sl5 < 62; ++sl5) {
+                            double acc5 = 0; int64_t bad5 = 0; float mx5 = 0;
+                            for (int x = 0; x < 2560; ++x) {
+                                const float xv = pb[(size_t) sl5 * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad5; else { acc5 += (double) xv * xv; if (std::fabs(xv) > mx5) mx5 = std::fabs(xv); }
+                            }
+                            std::fprintf(f, "loopdiag tk-slot %d: norm %.6g max %.6g bad %lld\n", sl5, std::sqrt(acc5 / 2560.0), (double) mx5, (long long) bad5);
+                        }
+                        for (int s = 56; s < 64; ++s) {
                             double acc6 = 0; int64_t bad6 = 0; float mx6 = 0;
                             for (int x = 0; x < 3072; ++x) {
                                 const float xv = pb[(size_t) s * 10240 + (size_t) x];

@@ -51,6 +51,11 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     const bool gdn_probe = loop_on && lctx.pass == 1 && lctx.core_step >= 0 && lctx.core_step < 8;
     const int gdn_pb = gdn_probe ? 64 + lctx.core_step * 4 : -1;
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb, state, 10240, cs);
+    const int tk_pb = (loop_on && lctx.pass == 1 && lctx.core_step >= 0 && lctx.core_step < 3) ? 32 + lctx.core_step * 10 : -1;
+    if (tk_pb >= 0) {
+        for (int tt = 0; tt < 3 && tt < n; ++tt)
+            basalt_loop_probe_pub(tk_pb + tt, xm + (size_t) tt * N, 2560, cs);
+    }
     if (loop_on && lctx.pass >= 0) {
         static int dbg_n = 0;
         if (dbg_n < 400) {
@@ -157,8 +162,14 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     }
     if (gdnf_fork && gdnf == 3) gdnf_z_side();
     dense_proj(1, wqkv->native_type, wqkv->native_data, v_.xq_, qkv, (int) N, (int) C, n, cs);
+    if (tk_pb >= 0) {
+        basalt_loop_probe_pub(tk_pb + 9, qkv, 1024, cs);
+        if (n > 2) basalt_loop_probe_pub(8 + lctx.core_step * 2, qkv + (size_t) 2 * C, 1024, cs);
+    }
     if (has_qkv_l)
         loopns::loop_lora_add(xm, (int) N, qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, n, cs);
+    if (tk_pb >= 0 && n > 2)
+        basalt_loop_probe_pub(16 + lctx.core_step * 2, qkv + (size_t) 2 * C, 1024, cs);
     stamp(l, 2);
     if (gdnf) {
         DecRecArgs ra;
@@ -195,6 +206,10 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     gdn_conv_l2_multi(conv, qkv, (const float*) wc->data, hb, (int) C, (int) (2 * HK), EPS, n, cs, 0);
     stamp(l, 3);
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb + 1, hb, 10240, cs);
+    if (tk_pb >= 0) {
+        basalt_loop_probe_pub(tk_pb + 3, hb, 1024, cs);
+        if (n > 2) basalt_loop_probe_pub(tk_pb + 4, hb + (size_t) 2 * C, 1024, cs);
+    }
     if (has_ab_l) {
         bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wa->data, v_.loop_ab_a_, HV, N, HV, n, cs);
         bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wb->data, v_.loop_ab_b_, HV, N, HV, n, cs);
@@ -208,6 +223,10 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
                  n, cs);
     stamp(l, 4);
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb + 2, gate, 10240, cs);
+    if (tk_pb >= 0) {
+        basalt_loop_probe_pub(tk_pb + 5, gate, 1024, cs);
+        if (n > 2) basalt_loop_probe_pub(tk_pb + 6, gate + (size_t) 2 * HV, 1024, cs);
+    }
     dense_proj(2, wg->native_type, wg->native_data, v_.xq_, v_.z_, (int) N, (int) ZV, n, cs);
     if (has_z_l)
         loopns::loop_lora_add(xm, (int) N, v_.z_, (int) ZV, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ, n, cs);
@@ -220,6 +239,10 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     gdn_step_norm_multi(state, hb, (int) C, gate, beta, v_.z_, (const float*) wnm->data, EPS, v_.y_, (int) HK,
                         (int) HV, T, nullptr, cs, 0);
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb + 3, v_.y_, 10240, cs);
+    if (tk_pb >= 0) {
+        basalt_loop_probe_pub(tk_pb + 7, v_.y_, 1024, cs);
+        if (n > 2) basalt_loop_probe_pub(tk_pb + 8, v_.y_ + (size_t) 2 * ZV, 1024, cs);
+    }
     stamp(l, 6);
     native_quantize_q8_1(v_.y_, v_.xq_, (int) ZV, n, cs);
     dense_proj(4, wout->native_type, wout->native_data, v_.xq_, v_.bo_, (int) ZV, (int) N, n, cs);
