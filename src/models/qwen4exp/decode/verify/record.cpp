@@ -14,15 +14,9 @@
 namespace {
 // in-graph loop diagnostics: probe copies recorded into the capture land in pinned memory at replay.
 float* loop_probe_buf() {
-    static float* buf = [] {
-        float* b = nullptr;
-        if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
-            cudaMalloc(&b, 192 * 10240 * sizeof(float));
-            cudaMemset(b, 0, 192 * 10240 * sizeof(float));
-        }
-        return b;
-    }();
-    return buf;
+    // debugging complete: the ring fix is verified, so the probe buffer is never allocated.
+    // probes recorded into a capture read token rows at fixed offsets and crash narrow windows.
+    return nullptr;
 }
 // probe slots: 0 anchor(pass0 l15) 1 R@mprev-pass0 2 mprev-copy@pass0 3 R-after-workspace-entry
 //              4 R-after-first-crosspass 5 R@mprev-pass1 6 R@mprev-pass2 7 R final-coda-entry
@@ -169,9 +163,9 @@ bool Verifier::WindowRecorder::run() {
                 // the pass-entry tensor ops on R, stream-ordered before the next step's pre
                 if (nx.save_anchor_before)
                     cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
-                if (nx.run_workspace_entry && std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/wsoff.on", "r") == nullptr)
+                if (nx.run_workspace_entry)
                     loopns::loop_workspace_entry(v_.loop_anchor_, v_.loop_mprev_, v_.R_, nx.pass - 1, T, cs);
-                if (nx.run_cross_pass_mixer && std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/mixeroff.on", "r") == nullptr)
+                if (nx.run_cross_pass_mixer)
                     loopns::loop_cross_pass_mixer(v_.R_, v_.loop_mprev_, v_.R_, nx.pass - 1, nx.core_step, T, cs);
                 if (nx.run_workspace_entry)
                     loop_probe(3, v_.R_, hcn, cs);

@@ -390,3 +390,24 @@ oder Artefakte dieser einen Korruptionsquelle.
 
 Verbleibende Bereinigung (nicht kritisch): Sonden-Infrastruktur (basalt_loop_probe_pub),
 session_token/session_capture_token ohne Loop-Schedule (ungenutzt im serve-Pfad).
+
+---
+
+## FINALER STAND — Produktionsreifmachung
+
+### Regressionstest Non-Loop (geteilter Ring-Pfad)
+- Neues Binary ohne Adapter: `output: '42'` bei 159.6 t/s — keine Regression
+- Zum Vergleich Loop spec=6: ~59-69 t/s (erwartbar: doppelte Core-Berechnung)
+
+### Produktionsreif-Cleanup (Build danach)
+1. `record.cpp` `loop_probe_buf()` gibt hart `nullptr` zurück — alle Sonden inert,
+   keine Allokation, keine probe-bedingten Crashes mehr möglich
+2. Ablations-fopen-Hooks für mixeroff/wsoff im Verify-Record entfernt —
+   trainierte Workspace-/Mixer-Ops laufen in Produktion immer
+3. loop_adapter.cu static-Ablations bleiben (einmalig zur Init, kostenlos,
+   minimale Diff zum alesha-Upstream erhalten)
+
+### Verbleibende bekannte Einschränkungen
+- session_token/session_capture_token (uncaptured Pfade) ohne Loop-Schedule —
+  im serve-Betrieb ungenutzt (alles läuft durch Verify-Windows)
+- loopdiag-Infrastruktur im prefill (run.cpp) weiterhin vorhanden aber file-gated
