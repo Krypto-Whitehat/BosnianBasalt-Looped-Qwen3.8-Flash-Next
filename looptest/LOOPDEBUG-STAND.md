@@ -245,3 +245,28 @@ Differenzierung: das cs2-Zeilen-1+-Blowup ist ein T=6-spezifischer Verstaerker. 
 Wichtig: token 1 max 6.28 ist bei T=3 KONSTANT ueber cs0-cs3 — der "erhöhte" Wert ist offenbar der NORMALE pass-1-Eintrittszustand fuer token 1, keine Korruption. Die Magnituden sind nicht vergleichbar korrupt.
 
 Offene Kernfrage: was unterscheidet T=2 (sauber) von T=3 (korrupt)? Die token-sequenzielle State/History-Verkettung in GDN (conv-history + recurrence-state ueber Fenstertokens) ist der einzige Mechanismus, der fenstergroessen-abhaengig ist. Bei T=2 nur ein Verkettungsschritt, bei T=3 zwei.
+
+
+## Wichtige neue Rahmenbefunde (2026-06-23, Ende)
+
+1. **Die Referenz laeuft in Produktion nur mit T=2** (hard-looped-T2.json, 4/4 bestanden). T>=3 ist auch in der Referenz ungetestet — die T>=3-Korruption koennte teilweise im gemeinsamen Adapter-Design liegen, nicht nur in Basalt.
+
+2. **cd_omega = 0** in beiden Engines — LoopCD-Hidden ist inaktiv und damit NICHT der Output-Bug. Das nie aufgerufene loop_cd_hidden in Basalt ist irrelevant solange omega 0.
+
+3. **PRIORITAETSVERSCHIEBUNG: das T=2-Output-Problem ist der primaere Blocker.** Bei T=2 sind alle Pass-1-Layer gesund, aber der Output ist trotzdem '!!!...'. Die Referenz produziert bei T=2 korrekten Output — Basalts Output-Pfad divergiert also DOWNSTREAM der Layer-Mathe: Pass-2/Coda/Head-Input.
+
+4. Schedule-Detail: run_cross_pass_mixer=true fuer JEDEN Schritt der Extra-Paesse (nicht nur Pass-Eintritt). Mixeroff-Ablation aenderte nichts an der Korruption.
+
+## Konkrete naechste Schritte (priorisiert)
+
+1. **Pass-2/Coda sondieren**: Die Sonden decken nur Pass-1-core-steps ab. Was passiert nach dem letzten Core-Pass? Laeuft die Coda-Pass? Welche Zeilen liest der Head? Slots 5/6/7 (mprev pass1/pass2, R final-coda-entry) existieren, wurden aber nie systematisch ausgewertet — bei einem T=2-Lauf pruefen!
+2. **Head-Input-Herkunft im Loop-Modus**: In record_head.cpp pruefen, ob der Head die Zeilen nach dem letzten Pass oder stale Zeilen liest. Die Referenz: der Head liest die materialisierten Zeilen nach der letzten Pass, inkl. der materialize_after-Behandlung des letzten Layers.
+3. **Der Decode-Crash** (ACCESS_VIOLATION read 0x500000, host-seitig) blockiert laengere Tests — vermutlich null+offset-Indizierung im Decode-Setup bei T=2.
+4. **T>=3-Korruption**: Token-sequenzielle Verkettung oder n>2-Kernelbug. Erst relevant nach dem Output-Fix. spec ist aktuell auf 4 in t2-looped.json — fuer T=2-Tests auf 2 setzen!
+
+## Test-Infrastruktur-Notizen
+
+- loopdiag-spec3.txt und loopdiag-spec4.txt sind gesicherte Sonden der Schwellenlaeufe
+- Sonden-Breitenfalle: inj2-Sonden (112-115) lesen hcn=10240 floats, inj2 ist nur [T][hc]=24 floats — ALLE inj2-Werte sind OOB-Artefakte, nicht interpretierbar!
+- p1layer/p1bo/p1mix-Sonden messen nur token 0 (hcn floats = eine Zeile)
+- mixeroff.on geloescht — alle Ablations inaktiv
