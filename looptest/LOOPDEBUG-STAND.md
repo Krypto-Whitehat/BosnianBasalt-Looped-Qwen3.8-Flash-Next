@@ -97,3 +97,40 @@ sie intern korrekt zeilenweise?). Ausserdem: die Commit-Kernel schreiben
 conv-back in die States — conv_offsets/tail pro Slot pruefen.
 
 HINWEIS: bin/basalt.exe enthaelt noch den PDL-off-Teststand — vor weiteren Tests neu bauen (cmd //c inc-build.bat), der Patch ist im Source revertiert.
+
+## UPDATE 02.12. 20:30 — Writeback/inj2-Pfad ist der Tatort
+
+Sonderkaskade mit xm/ab/bo pro core_step (slots 164-179) — entscheidende Daten:
+
+1. **xm am Explosions-Layer GESUND** (z.B. cs1: 0.064), ab post-gemv GESUND,
+   aber **bo explodiert (9e10)** und R danach korrupt. Die Korruption entsteht
+   zwischen gesundem Layer-Input und dem Output — conv/recurrence/outproj/writeback.
+2. **inj2 zeigt max 61 bereits bei cs0** (dem ersten Pass-1-Layer!) — die
+   Injektion ist schon am Pass-1-Start vermuellt, typische Aktivierungen sind ~1.
+   xm bleibt trotzdem gesund, weil der hc-read nach der Injektion normalisiert.
+3. Epilog-Kernel (gdn_ab_epilogue) exonariert: flache 1:1-Indizierung, trivial.
+4. Hooks exonariert: ab ist post-gemv bereits korrupt (bei Hook-freiem gemv).
+   Der gemv ist pass-uniform und xm gesund → **die ab-Puffer werden von
+   AUSSEN beschrieben** oder xm weicht zur gemv-Laufzeit vom probebten xm ab.
+
+NEUE KERNHYPOTHESE: die Korruption sitzt im deferred-writeback/inj2-System.
+Wenn inj2 bei multi-token Pass-1 mit falschen Offsets akkumuliert oder die
+hin/hout-Host-Roundtrip-Geometrie (T*(HC+1)*N + T*HC) bei der Loop-Schedule-
+Fensterung nicht stimmt, wird die Injektion progressiv vermuellt — geometric
+accumulation → bit-deterministische 1e10-Explosion. Das Migrations-Muster:
+die Sonden aendern das Scratch-Layout, der beschaedigte Bereich wandert.
+
+ZU PRUEFEN (Prioritaet):
+1. pending-Divergenz: Referenz verlangt `stp.pending_before && sidx > 0 &&
+   !cvec().covers(loop_plan[sidx-1].layer)` — Basalt nutzt pending_before allein
+   (record_layer.cpp:54-59). Klein, aber vermutlich nicht der Explosionspfad.
+2. **gr_write/gr_read_kernel-Indizierung bei multi-token**: inj2_/bo_ rows
+   pro Token — hc=?, HC*N offsets — die Kernel-Internals auf Zeilenstride.
+3. hin/hout-Roundtrip: `copy_from_mapped(inj2_, hin + T*(HC+1)*N, T*HC)` —
+   stimmt die Host-Buffer-Geometrie mit der Loop-Fensterung ueberein?
+   Wer schreibt hin host-seitig, und gilt das pro Fenster oder pro Pass?
+4. **WARUM ist inj2 bei cs0 bereits 61?** — die pass-0→pass-1-Uebergabe
+   (workspace_entry/cross_pass_mixer veraendern R, aber inj2 wird aus hin
+   geladen — was ist hin fuer das erste Verify-Fenster nach der Prompt-Ingestion?)
+5. Vergleich Referenz-Zeile 1821-1841: gr_write_multi/native_gr_post_multi
+   vs. Basalts per-token gr_write-Schleife in der materialize-Logik.
