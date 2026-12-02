@@ -7,6 +7,7 @@
 #include "basalt/models/qwen4exp/kernels/cvec.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
 #include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
+#include "basalt/models/qwen4exp/kernels/gr.hpp"
 #include <string>
 
 namespace basalt::core {
@@ -54,6 +55,7 @@ bool Verifier::WindowRecorder::run() {
         loopns::loop_step_context().layer = stp.layer;
         loopns::loop_step_context().gdn_slot = stp.gdn_slot;
         loopns::loop_step_context().qsa_slot = stp.qsa_slot;
+        loopns::loop_step_context().pending_before = stp.pending_before ? 1 : 0;
     };
     const int64_t hcn = (int64_t) g.hc * g.n_embd;
     set_ctx(0);
@@ -61,6 +63,17 @@ bool Verifier::WindowRecorder::run() {
     for (int64_t s = 0; s < n_steps; ++s) {
         if (!post(layer_of(s))) return false;
         if (loop_on) {
+            // materialize first: the deferred FFN write sits in bo/inj2 and would otherwise be missing
+            // from (or corrupted by) the snapshots and pass-entry mixer ops below. the schedule sets
+            // materialize_after on exactly the steps whose residual is read by them.
+            // the final layer materializes inside post() itself (record_moe, for the head) — folding
+            // it again here would apply its write twice
+            if (plan[(size_t) s].materialize_after && plan[(size_t) s].layer != g.n_layers - 1) {
+                const basalt::kernels::GrShapes gs{g.n_embd, g.hc, g.hc_lr};
+                for (int t = 0; t < T; ++t)
+                    basalt::kernels::gr_write(v_.R_ + (size_t) t * hcn, v_.bo_ + (size_t) t * g.n_embd,
+                                              v_.inj2_ + (size_t) t * g.hc, gs, v_.R_ + (size_t) t * hcn, cs);
+            }
             // pass-boundary snapshots: the residual after this step, stream-ordered behind its post
             if (plan[(size_t) s].save_anchor_after)
                 cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);

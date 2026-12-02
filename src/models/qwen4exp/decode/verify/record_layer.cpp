@@ -52,6 +52,11 @@ bool Verifier::WindowRecorder::pre(int64_t l) {
     // the previous layer's FFN write, folded into this layer's first read (a control vector after it has
     // already applied it)
     bool pending = l > 0 && !cvec().covers(l - 1);
+    // the looped-core schedule decides the fold per step: a materialized step consumed the write, so
+    // the next read must not re-apply it (and a non-materialized one still owes it — across passes too)
+    if (basalt::models::qwen4exp::loopns::loop_step_context().on &&
+        basalt::models::qwen4exp::loopns::loop_step_context().pending_before >= 0)
+        pending = basalt::models::qwen4exp::loopns::loop_step_context().pending_before != 0;
     if (l == 1 && ple_on) {
         if (!ple_side) {
             if (v_.ar_on() || dm) wait_flag_ge(v_.m_flag_, 1, cs);
