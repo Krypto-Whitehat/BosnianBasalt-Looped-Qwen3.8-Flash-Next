@@ -243,3 +243,25 @@ Gepruefte Fakten:
 - Zusaetzlich ungeprueft: resident_plan positions-argument '(uint32_t)(l - v_.lb_ + 1)' ist linear-position
   im window — bei revisits kollidieren positionen (layer 16 pass1 und pass2 liefern denselben wert).
   Bedeutung des arguments im device-plan pfad pruefen (skip_-indexierung?).
+
+
+## NUMERIK-BEFUND (02.12.2025, ~03:20) — sauberer test, ehrlicher stand
+
+Nach dm-guard-fix (7a9abda): generierung KOMPLETTIERT durch die looped engine — kein stall,
+kein timeout, 60+ tokens. Der doorbell/dm-blocker ist behoben. ABER: output ist '!!!!!!!!!'
+(token id 0 — logits null/NaN) in einem SAUBEREN test (port frei verifiziert, keine zombies).
+Fruehere '-tests waren kontaminiert (zombie-server auf 8096) — dieser nicht.
+Bedeutung: die loop-ausfuehrung laeuft strukturell, aber die numerik ist gebrochen.
+Verdaechtige in reihenfolge (naechste session):
+1. mixer-op-aufrufargumente: loop_workspace_entry(anchor, mprev, R_out, ...) — parameter-
+   reihenfolge/belegung bei ERSTER verwendung (mprev uninitialisiert bei pass-1-entry?)
+2. hook-input-breiten/strides in verify (fp32 vs fp16, xm vs attn/y-inputs — teilweise
+   bereits gefixt, aber alle 13 punkte nochmal gegen strata pruefen)
+3. hc-residual-handling: R ist [T, hc*n_embd] — anchor/mprev korrekt dimensioniert,
+   aber die mixer semantik (welcher teil des HC-vektors?) evtl. falsch verstanden
+4. die de-fusierten Pfade selbst: alpha/beta epilogue numerik
+DISKRIMINATOR noch offen: stock-clean-test mit aktuellem binary (frueher kontaminiert) —
+wenn stock korrekt: reines loop-numerik-problem. wenn stock auch '!!!!': regression in
+den fix-commits (unwahrscheinlich — sizing/validation-only).
+TEST-HYGIENE-LEKTION: kills muessen port-ownership pruefen (Get-NetTCPConnection),
+nicht nur prozessnamen — zombie server.py/basalt.exe paare kontaminieren sonst ports.
