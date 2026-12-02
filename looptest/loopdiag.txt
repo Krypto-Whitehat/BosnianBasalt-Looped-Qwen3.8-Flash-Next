@@ -1,9 +1,32 @@
-loopdiag verify-window: q=0 T=6 R norm 1.57121 bad 0
-loopdiag verify-window: q=6 T=6 R norm 0.393939 bad 0
-loopdiag verify-window: q=12 T=6 R norm 0.38696 bad 0
-loopdiag verify-window: q=18 T=6 R norm 0.328215 bad 0
-loopdiag verify-window: q=24 T=6 R norm 0.347063 bad 0
-loopdiag verify-window: q=30 T=6 R norm 0.43012 bad 0
-loopdiag verify-window: q=36 T=6 R norm 1.12463 bad 0
-loopdiag verify-window: q=42 T=6 R norm 0.706371 bad 0
-loopdiag verify-window: q=48 T=3 R norm 0.827472 bad 0
+loopdiag verify-window: q=0 T=6 R norm 0 bad 61440
+loopdiag probe anchor-p0: norm 0.692235 bad 0
+loopdiag probe R-mprev-p0: norm 0.923988 bad 0
+loopdiag probe mprevcopy-p0: norm 0.923988 bad 0
+loopdiag probe R-post-workspace: norm 0 bad 10240
+loopdiag probe R-post-crosspass: norm 0.718597 bad 0
+loopdiag probe R-mprev-p1: norm 0 bad 10240
+loopdiag probe R-mprev-p2: norm 0 bad 10240
+loopdiag p1layer 0: norm 0.715489 bad 0
+loopdiag p1layer 1: norm 0.71869 bad 0
+loopdiag p1layer 2: norm 0.721693 bad 0
+loopdiag p1layer 3: norm 0.72515 bad 0
+loopdiag p1layer 4: norm 8.58266e+10 bad 9276
+loopdiag p1layer 5: norm 0 bad 10240
+loopdiag p1layer 6: norm 0 bad 10240
+loopdiag p1layer 7: norm 0 bad 10240
+loopdiag p1layer 8: norm 0 bad 10240
+loopdiag p1layer 9: norm 0 bad 10240
+loopdiag p1layer 10: norm 0 bad 10240
+loopdiag p1layer 11: norm 0 bad 10240
+loopdiag p1layer 12: norm 0 bad 10240
+loopdiag p1layer 13: norm 0 bad 10240
+loopdiag p1layer 14: norm 0 bad 10240
+loopdiag p1layer 15: norm 0 bad 10240
+loopdiag verify-window: q=6 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=12 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=18 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=24 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=30 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=36 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=42 T=6 R norm 0 bad 61440
+loopdiag verify-window: q=48 T=3 R norm 0 bad 30720

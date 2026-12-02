@@ -9,6 +9,31 @@
 #include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/kernels/gr.hpp"
 #include <string>
+#include <cstdio>
+
+namespace {
+// in-graph loop diagnostics: probe copies recorded into the capture land in pinned memory at replay.
+float* loop_probe_buf() {
+    static float* buf = [] {
+        float* b = nullptr;
+        if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
+            cudaMalloc(&b, 24 * 10240 * sizeof(float));
+            cudaMemset(b, 0, 24 * 10240 * sizeof(float));
+        }
+        return b;
+    }();
+    return buf;
+}
+// probe slots: 0 anchor(pass0 l15) 1 R@mprev-pass0 2 mprev-copy@pass0 3 R-after-workspace-entry
+//              4 R-after-first-crosspass 5 R@mprev-pass1 6 R@mprev-pass2 7 R final-coda-entry
+void loop_probe(int slot, const float* dev, int64_t floats, cudaStream_t cs) {
+    float* buf = loop_probe_buf();
+    if (buf != nullptr && dev != nullptr)
+        cudaMemcpyAsync(buf + (size_t) slot * 10240, dev, (size_t) floats * 4 > 10240 * 4 ? 10240 * 4 : (size_t) floats * 4,
+                        cudaMemcpyDeviceToDevice, cs);
+}
+}
+float* basalt_loop_probe_buf_host() { return loop_probe_buf(); }
 
 namespace basalt::core {
 using namespace verify_detail;
@@ -79,6 +104,18 @@ bool Verifier::WindowRecorder::run() {
                 cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
             if (plan[(size_t) s].save_mprev_after)
                 cudaMemcpyAsync(v_.loop_mprev_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
+            if (plan[(size_t) s].save_anchor_after)
+                loop_probe(0, v_.R_, hcn, cs);
+            if (plan[(size_t) s].save_mprev_after && plan[(size_t) s].pass == 0) {
+                loop_probe(1, v_.R_, hcn, cs);
+                loop_probe(2, v_.loop_mprev_, hcn, cs);
+            }
+            if (plan[(size_t) s].save_mprev_after && plan[(size_t) s].pass == 1)
+                loop_probe(5, v_.R_, hcn, cs);
+            if (plan[(size_t) s].save_mprev_after && plan[(size_t) s].pass == 2)
+                loop_probe(6, v_.R_, hcn, cs);
+            if (plan[(size_t) s].pass == 1 && plan[(size_t) s].core_step >= 0 && plan[(size_t) s].core_step < 16)
+                loop_probe(8 + plan[(size_t) s].core_step, v_.R_, hcn, cs);
         }
         if (s + 1 < n_steps) {
             if (loop_on) {
@@ -91,6 +128,10 @@ bool Verifier::WindowRecorder::run() {
                     loopns::loop_workspace_entry(v_.loop_anchor_, v_.loop_mprev_, v_.R_, nx.pass - 1, T, cs);
                 if (nx.run_cross_pass_mixer)
                     loopns::loop_cross_pass_mixer(v_.R_, v_.loop_mprev_, v_.R_, nx.pass - 1, nx.core_step, T, cs);
+                if (nx.run_workspace_entry)
+                    loop_probe(3, v_.R_, hcn, cs);
+                else if (nx.run_cross_pass_mixer && nx.pass == 1 && nx.core_step == 1)
+                    loop_probe(4, v_.R_, hcn, cs);
             }
             if (!pre(layer_of(s + 1))) return false;
         }

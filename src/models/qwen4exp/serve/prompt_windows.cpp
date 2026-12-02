@@ -58,6 +58,31 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                 if (f) {
                     std::fprintf(f, "loopdiag verify-window: q=%lld T=%d R norm %.6g bad %lld\n",
                                  (long long) q, T, std::sqrt(acc / (double) h.size()), (long long) bad);
+                    extern float* basalt_loop_probe_buf_host();
+                    const float* pb_dev = basalt_loop_probe_buf_host();
+                    static float pb_host[24 * 10240];
+                    const float* pb = nullptr;
+                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 24 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
+                        pb = pb_host;
+                    if (pb != nullptr && q == 0) {
+                        const char* names[7] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2"};
+                        for (int s = 0; s < 7; ++s) {
+                            double acc2 = 0; int64_t bad2 = 0;
+                            for (int x = 0; x < 10240; ++x) {
+                                const float xv = pb[(size_t) s * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad2; else acc2 += (double) xv * xv;
+                            }
+                            std::fprintf(f, "loopdiag probe %s: norm %.6g bad %lld\n", names[s], std::sqrt(acc2 / 10240.0), (long long) bad2);
+                        }
+                        for (int s = 0; s < 16; ++s) {
+                            double acc3 = 0; int64_t bad3 = 0;
+                            for (int x = 0; x < 10240; ++x) {
+                                const float xv = pb[(size_t) (8 + s) * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad3; else acc3 += (double) xv * xv;
+                            }
+                            std::fprintf(f, "loopdiag p1layer %d: norm %.6g bad %lld\n", s, std::sqrt(acc3 / 10240.0), (long long) bad3);
+                        }
+                    }
                     std::fclose(f);
                 }
             }

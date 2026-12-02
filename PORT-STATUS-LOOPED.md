@@ -317,3 +317,82 @@ revisit-passes (1/2) — in prefill UND decode.
 ### methodische lehre dieser session
 produktion parken/restore + build + test zyklus kostet ~15 min — testzyklen sind das knappe
 gut. vor dem naechsten test ALLE kandidaten statisch pruefen und in einem batch fixen.
+
+## 2026-12-02 (Session 4) — In-Graph-Sonden: Korruption lokalisiert auf Pass-1-Core-Layer
+
+### Architektur-Korrektur (wichtig fuer alle weiteren Arbeiten)
+Der Serving-Pfad verarbeitet Prompts NICHT ueber die Prefill-Klasse, sondern ueber
+**Verify-Windows** (`serve/prompt_windows.cpp` → `runtime_.ver.run(T, win.data(), q, ...)`).
+Sämtliche Prompt-Verarbeitung laeuft damit durch die captured CUDA-Graphen. Instrumentierung
+in `prefill/run.cpp` feuert nur beim Load-Warm-up, nie bei Requests.
+
+### Messtechnik (wiederverwendbar)
+- `looptest/loopdiag.on` (Trigger-Datei) aktiviert zur Compile-/Laufzeit:
+  - In-Graph-D2D-Proben in `decode/verify/record.cpp` (capture-legal, D2H ist es NICHT —
+    bricht den Capture mit "hc_fused_read: operation failed due to a previous error")
+  - Probe-Puffer: 24 Slots x 10240 floats, Device-Speicher, Allokation MUSS vor
+    cudaStreamBeginCapture passieren (pre-touch in capture.cpp — hidden cudaMalloc im
+    Capture ist illegal und zeigt sich erst als mysterioeser downstream-Fehler)
+  - Auslese host-seitig in `serve/prompt_windows.cpp` nach jedem Fenster; ACHTUNG:
+    grosszuegige Arrays static machen — 983 KB auf dem Thread-Stack = EXCEPTION_STACK_OVERFLOW
+    (Windows 1MB-Stack-Limit)
+
+### Validierte Messwerte (erster Prompt-Window, q=0)
+```
+anchor-p0:        norm 0.692 bad 0     ← pass-0-mitte gesund
+R-mprev-p0:       norm 0.924 bad 0     ← pass-0-ende gesund (stock-vergleichbar)
+mprevcopy-p0:     norm 0.924 bad 0     ← kopie bitidentisch korrekt
+R-post-crosspass: norm 0.719 bad 0     ← pass-1 layer-17-eintritt NOCH GESUND
+R-mprev-p1:       norm 0     bad 10240 ← pass-1-ende TOTAL-NaN
+R-post-workspace: norm 0     bad 10240 ← pass-2-eintritt (ueberschrieben) total-NaN
+```
+Stock-Kontrolle durch denselben Messpfad: norm 0.3-1.6, bad 0, Verdict '4' — Messung validiert.
+
+### Eingrenzung
+Die Korruption entsteht **innerhalb der Pass-1-Core-Layer 17..31** (core_step 1..15):
+Eintritt pass-1 gesund, Ende pass-1 total-NaN. Pass 0 ist numerisch sauber, Mixer-Inputs
+und Workspace-Entry-Mathe produzieren am pass-1-Eintritt finite Werte.
+
+### Bereits widerlegte Hypothesen (alle statisch geprueft, keine weiteren Tests noetig)
+- loop_adapter.cu ist eine EXAKTE Transkription der Strata-Referenz (diff: nur Namespace)
+- loop_adapter.hpp ebenso (Konstanten/Struct-Layout identisch)
+- Loader-Mathe (b_eff/pass_delta/gs_eff/gm_eff/tanh) identisch zur Referenz
+- Kernel-Chunking korrekt (kChunkTok=256, T=6 << Limit; keine Workspace-Overflows)
+- GDN/QSA-Slot-Arithmetik in-bounds: extra-GDN-Ordinale folgen der Basisrange,
+  gdn_alloc/qsa_alloc decken sie; qsa_states[]-Indizierung konsistent
+- xm-Semantik (fp32-Aktivierung vor Quantisierung) konsistent mit Referenz
+- Hook-Aufrufsignaturen (Inputs/Strides/Widths) stimmen in GDN und QSA-O ueberein
+- Adapter-Gewichte selbst: finite, plausible Skalen (kein NaN-Checkpoint)
+
+### ROOT-CAUSE-FIX 3 (uncommitted, im Test): QSA-Scratch-OOB fuer Pass-Slots
+Die Pass-1-Layer-Sonden lokalisierten die Korruption exakt: Layer 16-18 (GDN) gesund,
+**Layer 19 — der erste QSA-Layer des Cores — explodiert** (norm 1.06e+11, dann total-NaN).
+Ursache: zwei ordinal-indizierte Verify-Scratch-Buffer waren nur fuer die Basis-QSA-Ordinale
+dimensioniert, werden aber mit dem Pass-Slot-Ordinal qi indiziert (pass 1/2 → qi 10..17):
+- `idx_raw_L_` war `nQ * T * ID` (nQ=10 Basis), Indexierung `+ qi * MT * ID` → OOB-**WRITE**
+  des Indexer-GEMV in die Nachbar-Carve-outs (logits_/w_/ids_)
+- `tail_snap_` war `nQ * TS`, Indexierung `+ qi * TS` in kv_post/commit → OOB read+write
+Fix in verify/lifecycle.cpp: beide Buffer auf `max(nQ, qsa_ord0 + qsa_alloc)` dimensioniert
+(die tatsaechliche Slot-Gesamtzahl der Session inkl. Loop-Extras).
+Lernen: jede per-Ordinal indizierte Verify-Resource braucht die Loop-Slot-Gesamtzahl.
+
+### Ergebnis nach OOB-Fix 3 (Test diag12)
+```
+p1layer 0-3 (Layer 16-19): norm ~0.72, bad 0   ← GESUND inkl. erstem QSA-Layer!
+p1layer 4   (Layer 20):    norm 8.6e+10 bad 9276 ← Explosion jetzt HIER
+p1layer 5-15:              total NaN
+```
+Der OOB-Fix war real und notwendig (erster QSA-Layer jetzt sauber), aber nicht hinreichend.
+
+### WICHTIGste methodische Erkenntnis fuer die naechste Session
+Die Mid-Pass-Sonden messen R OHNE den pending FFN/Attention-Write (lazy writeback —
+materialize_after greift nur an Snapshot/Mixer/Exit-Steps, nicht mid-pass!). Probe 3
+(Layer 19, gesund) beweist daher NICHT, dass Layer 19s Output sauber ist: der Write liegt
+zum Messzeitpunkt noch in bo/inj2 und wird erst beim ersten Read von Layer 20 gefoldet.
+Damit ist Layer 19 (erster Pass-1-QSA) weiterhin der Hauptverdaechtige — die Explosion
+zeigt sich erst nach dem Fold in Layer 20. Konkrete naechste Schritte:
+1. Sonde auf v_.bo_ NACH dem QSA-Layer 19 in pass 1 legen (der Attention-Write selbst)
+2. Die Attention-Mechanik des Pass-1-QSA pruefen: kv_post/q_post mit Slot-Ordinalen,
+   indexer block_pos/tail-Evolution im Revisit, position semantics
+3. Kandidaten-Restliste: QSA-Indexer-Auswahl liest falsche Bloecke im Revisit-Slot;
+   qsa_positions/steps je Slot; sh_expert/sh-lora pfad (kShGate/kShUp/kShDown hooks)
