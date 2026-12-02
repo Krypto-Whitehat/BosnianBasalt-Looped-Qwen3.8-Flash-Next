@@ -514,7 +514,7 @@ private:
     /// doorbell graph (exec_nr_ / the batch key's top bit).  refresh_ar() reads the host table before each window.
     bool ar_off_ = false;
     bool ar_forced_ = false;   ///< --force-zero-doorbell: all_resident_ whatever the residency table says
-    bool ar_on() const { return all_resident_ && !ar_off_; }
+    bool ar_on() const { return all_resident_ && !ar_off_; }   // NOTE: with the loop adapter loaded all_resident_ must be forced false — the device planner cannot revisit layers (TODO: enforce at load)
     void refresh_ar();
     uint32_t* h_plan_err_ = nullptr; uint32_t* m_plan_err_ = nullptr;   // set by resident_plan on a -1 (zero-doorbell graph)
     bool device_plan_ = false;   // resident-only layers planned on the device
