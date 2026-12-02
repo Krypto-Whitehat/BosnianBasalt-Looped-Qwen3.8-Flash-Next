@@ -160,3 +160,33 @@ NAECHSTE SCHRITTE (neu priorisiert):
    gdn_step_norm_multi, conv, mmvf_multi, hc/gr-Kernel bei n>2).
 3. Wenn Decode bei spec=2 funktionieren wuerde, waere der Loop nutzbar —
    der Output-Bug ist der letzte Blocker fuer die eigentliche Aufgabe!
+
+## UPDATE 02.12. 21:20 — UNIFIZIERENDE EINSICHT: Korruption in Token-Zeilen 1+
+
+Zusammenfuehrung aller Befunde:
+1. spec=2: p1layer-Sonden (die NUR TOKEN 0 messen!) komplett gesund, ABER
+   window-end R (alle Tokens, T*10240 floats) voll nonfinite (bad 20480)!
+   => Token 0 gesund, Token-Zeilen 1+ korrupt — auch bei T=2!
+2. T=1 gesund weil es keine Token-Zeilen 1+ gibt. Die "Migration" war ein
+   Artefakt der Token-0-Sichtbarkeit, kein echtes Wandern.
+3. **Kontrolltest: ohne Loop-Adapter Output KORREKT ('42')** — Build/Head/
+   Sampling gesund, der Loop-Pfad selbst ist defekt.
+4. Crash ist sondeninduziert (ohne loopdiag.on kein Crash).
+
+DER MECHANISMUS (Arbeitshypothese, sehr stark): in Pass-1 multi-token wird
+pro Tokenzeile indiziert — ein Kernel/Pfad nutzt fuer Zeilen >= 1 falsche
+Offsets. Kandidaten mit token-abhaengiger Indizierung in Pass-1:
+- die conv-Historie: token t>=1 liest hist geschrieben von token t-1
+  (gdn_conv_l2_multi window indexing, tb-Offset fehlt in Basalt!)
+- inj2/bo-Zeilen in gr/hc-Kernels
+- die z_/y_-Zeilen in gdn_step_norm_multi
+REFERENZ-VERGLEICH dazu: die Referenz ruft conv mit `tb`-Offset und
+`self_commit`-Flag auf — Basalt mit tb=0 ohne self_commit! Die Referenz
+prozessiert gruppenweise mit korrekten Token-Offsets in ALLEN Puffern
+(qkv + tb*C, gate + tb*HV, z_ + tb*ZV). Pruefen ob Basalts n-Token-Aufrufe
+dieselbe Zeilenarithmetik intern korrekt abbilden — besonders die
+conv-Historie fuer Fenster-INTERNE Token-Uebergaenge.
+
+AGENDA: (1) conv-Kernel window-interne historie im Detail vergleichen,
+(2) per-token Sonden fuer token 1+ an cs0/cs1 im naechsten Probezyklus,
+(3) quicktest-Prompt: pp=68 tokens geht durch verify-Fenster.
