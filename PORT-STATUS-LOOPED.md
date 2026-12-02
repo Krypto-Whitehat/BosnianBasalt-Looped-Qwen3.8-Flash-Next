@@ -265,3 +265,16 @@ wenn stock korrekt: reines loop-numerik-problem. wenn stock auch '!!!!': regress
 den fix-commits (unwahrscheinlich — sizing/validation-only).
 TEST-HYGIENE-LEKTION: kills muessen port-ownership pruefen (Get-NetTCPConnection),
 nicht nur prozessnamen — zombie server.py/basalt.exe paare kontaminieren sonst ports.
+
+
+## PROBLEMRAUM GESPALTEN (02.12.2025, ~03:45) — der entscheidende diskriminator
+
+SAUBERE tests (port-hygiene verifiziert) mit demselben binary (HEAD, inkl. aller fixes):
+- STOCK (t1-stock.json, kein adapter): content '4' — KORREKT. keine regression im custom build.
+- LOOPED (t2-looped.json, adapter): content '!!!!!!!!!' — loop-numerik gebrochen.
+Damit ist bewiesen: die '!!!!' sind ein reines LOOP-NUMERIK-problem, nichts generelles.
+Die gesamte strukturelle integration funktioniert: laden, capture, schedule, doorbell,
+generation-completion. Offen ist NUR die mathematische korrektheit der loop-ausfuehrung:
+mixer-ops, hook-inputs, state-slots, pass-semantik — alles gegen die strata-referenz
+(aeBF1cfa in looped-strata) zeile fuer zeile abgleichen. Primaerverdacht: workspace-entry/
+cross-pass-mixer argumentbelegung oder pass-1-semantik (duerfen hooks/mixer in pass 1 feuern?).
