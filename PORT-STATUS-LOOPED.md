@@ -456,3 +456,24 @@ Layer-20-Ausfuehrung. GDN-Layer 16-18 identischer Typ bleiben gesund.
 2. **Doppelte/verschachtelte Hook-Ausführung in Restfusionspfaden**: irgendein fused-Zweig, der bei aktiven Hooks weiterläuft und die Projektion doppelt oder in falscher Reihenfolge rechnet.
 3. **Direkte Delta-Vermessung** (nächster Sonden-Schritt): Norm der Hook-Ausgabe (z.B. logits nach Router-Hook, qkv nach QkvHook) in Pass 1 Layer 16 — hook-on vs hook-off. Delta sollte O(1) sein bei alpha/rank=2. Wenn riesig oder NaN: direkte Hook-Miscomputation, dann Geometrie der betroffenen Tensoren im Detail.
 4. **xkcd-Test der letzten Instanz**: strata-engine mit identischer Sonden-Instrumentierung — Ground truth pro Layer.
+
+### Nachtrag Session 3 (spaet): Router-Sonde pass-1 layer 16
+
+- Router-Logits NACH dem kMoeGate-Hook: **norm 6.76, max 12.5, bad 0** — finite und plausibel
+- xm-Input: norm 0.73, max 3.9 — gesund
+- Der Hook FEUERT und produziert oberflaechlich sinnvolle Werte — keine direkte Miscomputation
+  (keine NaN, keine Explosion am Hook selbst)
+- Dennoch: Explosion einige Layer spaeter (1e11 bei layer 18/19 je nach Konfiguration)
+- Sonden-Fallstrick dokumentiert: Slots 40-55 = p1mix-Range — neue Sonden muessen ab 56 liegen
+  (Buffer jetzt 64 Slots); Slots 48/49 waren faelschlich Mixer-NaN-Überschreibungen
+
+### Konsequenz fuer die naechste Session — die zwei verbleibenden Hypothesen
+
+1. **Positions-/Layout-Mismatch der Hook-Outputs**: die LoRA-Deltas landen an falschen Positionen
+   innerhalb der Zieltensoren (z.B. q/k/v-Anordnung in qkv, Gate-/Up-Aufteilung, Experten-Ordnung).
+   Magnituden bleiben plausibel, aber die Semantik ist verschoben -> diffuse Korruption. Test:
+   Delta-Vermessung an Tensoren mit bekannter Struktur, Vergleich hook-on vs hook-off an gleicher Stelle.
+2. **Numerische Umgebungs-Differenz**: basalts Verify erzeugt minimal andere Aktivierungen als strata
+   (Fusions-Reihenfolgen, Norm-Eps), die das Basismodell nicht stören, aber die trainierten
+   Loop-Dynamiken kippen. Test: strata-engine mit derselben Sonden-Instrumentierung als Ground truth —
+   einmalig teuer, aber danach ist jede Schicht vergleichbar.
