@@ -128,6 +128,7 @@ bool Verifier::WindowRecorder::pre(int64_t l) {
     const bool read_q8 = dec_hc && hc_fused_q8_rows_ok();
     const WeightRef* w_router = v.get("ffn_gate_inp.weight");
     const bool router_multi = w_router != nullptr && NE == 512 && K == 10;
+    extern void basalt_loop_probe_pub(int slot, const float* dev, int64_t floats, cudaStream_t cs);
     namespace loopns = basalt::models::qwen4exp::loopns;
     const loopns::LoopStepContext& lctx = loopns::loop_step_context();
     const bool loop_on = lctx.on;
@@ -299,6 +300,10 @@ bool Verifier::WindowRecorder::pre(int64_t l) {
             if (has_gate_l)
                 loopns::loop_lora_add(v_.mixed_, (int) N, v_.logits_, (int) NE, lctx.pass, lctx.layer, loopns::LoopTarget::kMoeGate, n, cs);
             native_router_top10_multi(v_.logits_, v_.ids_, v_.w_, n, cs);
+            if (lctx.pass == 1 && lctx.core_step == 0) {
+                basalt_loop_probe_pub(56, v_.logits_, (int64_t) NE * n, cs);
+                basalt_loop_probe_pub(57, v_.mixed_, (int64_t) N * n, cs);
+            }
         } catch (const std::exception& e) { err = "verify router: " + std::string(e.what()); return false; }
     } else
     for (int t = 0; t < T; ++t) {

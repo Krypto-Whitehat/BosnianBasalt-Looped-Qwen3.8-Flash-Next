@@ -60,9 +60,9 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                                  (long long) q, T, std::sqrt(acc / (double) h.size()), (long long) bad);
                     extern float* basalt_loop_probe_buf_host();
                     const float* pb_dev = basalt_loop_probe_buf_host();
-                    static float pb_host[56 * 10240];
+                    static float pb_host[64 * 10240];
                     const float* pb = nullptr;
-                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 56 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
+                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 64 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
                         pb = pb_host;
                     if (pb != nullptr && q == 0) {
                         const char* names[7] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2"};
@@ -93,6 +93,16 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                                 if (!std::isfinite(xv)) ++bad5; else acc5 += (double) xv * xv;
                             }
                             std::fprintf(f, "loopdiag p1mix %d: norm %.6g bad %lld\n", s, std::sqrt(acc5 / 10240.0), (long long) bad5);
+                        }
+                    }
+                    if (pb != nullptr && q == 0) {
+                        for (int s = 56; s < 58; ++s) {
+                            double acc6 = 0; int64_t bad6 = 0; float mx6 = 0;
+                            for (int x = 0; x < 3072; ++x) {
+                                const float xv = pb[(size_t) s * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad6; else { acc6 += (double) xv * xv; if (std::fabs(xv) > mx6) mx6 = std::fabs(xv); }
+                            }
+                            std::fprintf(f, "loopdiag router-slot %d: norm %.6g max %.6g bad %lld\n", s, std::sqrt(acc6 / 3072.0), (double) mx6, (long long) bad6);
                         }
                     }
                     std::fclose(f);

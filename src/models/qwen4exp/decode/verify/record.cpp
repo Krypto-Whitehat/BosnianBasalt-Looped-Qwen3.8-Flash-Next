@@ -17,8 +17,8 @@ float* loop_probe_buf() {
     static float* buf = [] {
         float* b = nullptr;
         if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
-            cudaMalloc(&b, 56 * 10240 * sizeof(float));
-            cudaMemset(b, 0, 56 * 10240 * sizeof(float));
+            cudaMalloc(&b, 64 * 10240 * sizeof(float));
+            cudaMemset(b, 0, 64 * 10240 * sizeof(float));
         }
         return b;
     }();
@@ -34,6 +34,7 @@ void loop_probe(int slot, const float* dev, int64_t floats, cudaStream_t cs) {
 }
 }
 float* basalt_loop_probe_buf_host() { return loop_probe_buf(); }
+void basalt_loop_probe_pub(int slot, const float* dev, int64_t floats, cudaStream_t cs) { loop_probe(slot, dev, floats, cs); }
 
 namespace basalt::core {
 using namespace verify_detail;
