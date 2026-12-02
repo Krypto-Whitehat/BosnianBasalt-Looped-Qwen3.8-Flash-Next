@@ -1,4 +1,5 @@
 #include "experts.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/core/progress.hpp"
@@ -24,6 +25,12 @@ bool Prefill::Run::Chunk::moe(int64_t l, const core::LayerView& v) {
                           *wsd = need(v, "ffn_down_shexp.weight", err);
     if (!wr || !wgi || !wsg || !wsu || !wsd) return false;
     if (!bf16_proj(m.gemm, wr, m.mixed_bf, m.logits, T, v.name("ffn_gate_inp.weight"), err)) return false;
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on)   // the real routing's logits carry the delta; the prefetch guess below stays approximate
+            loopns::loop_lora_add(m.mixed, (int) N, m.logits, (int) m.g->n_expert, lctx.pass, lctx.layer, loopns::LoopTarget::kMoeGate, (int) T, m.cs);
+    }
     route(m.logits, m.ids, m.w, T, m.g->n_expert, m.cs);
     if (m.hist_on) route_count(m.ids, T * K, m.hist + l * m.g->n_expert, (int) m.g->n_expert, m.cs);
     if (!publish_route(l)) return false;

@@ -3,6 +3,7 @@
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/models/qwen4exp/decode/layout.hpp"
 #include "basalt/models/qwen4exp/prefill/kernels.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 
 namespace basalt::prefill {
 using namespace detail;
@@ -15,17 +16,27 @@ bool Prefill::Run::Chunk::gdn(const core::LayerView& v) {
                           *wnm = need(v, "ssm_norm.weight", err), *wdt = need(v, "ssm_dt.bias", err),
                           *wsa = need(v, "ssm_a", err);
     if (!wqkv || !wg || !wo || !wa || !wb || !wc || !wnm || !wdt || !wsa) return false;
-    float* state = ss.gdn_state + (size_t) (gdn_index - ss.gdn_ord0) * gdn_floats;
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+    const bool loop_on = lctx.on;
+    const int64_t gi_state = loop_on ? lctx.gdn_slot : gdn_index;
+    float* state = ss.gdn_state + (size_t) (gi_state - ss.gdn_ord0) * gdn_floats;
     float* conv = state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
     if (!native_proj(m.gemm, wqkv, m.mixed_h, m.qkv, T, v.name("attn_qkv.weight"), err)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, (int) T, m.cs);
     if (!native_proj(m.gemm, wg, m.mixed_h, m.z, T, v.name("attn_gate.weight"), err)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.z, (int) ZV, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ, (int) T, m.cs);
     if (!bf16_proj(m.gemm, wa, m.mixed_bf, m.ab, T, v.name("ssm_alpha.weight"), err, 2 * HV)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.ab, (int) (2 * HV), lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA, (int) T, m.cs);
     if (!bf16_proj(m.gemm, wb, m.mixed_bf, m.ab + HV, T, v.name("ssm_beta.weight"), err, 2 * HV)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.ab + HV, (int) (2 * HV), lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB, (int) T, m.cs);
     gdn_gates(m.ab, (const float*) wdt->data, (const float*) wsa->data, m.gate, m.beta, T, m.cs);
     gdn_conv(conv, m.qkv, (const float*) wc->data, m.hbuf, T, m.cs);
     // the conv input is dead after the conv: the recurrence's scratch
     gdn_recurrence(state, m.hbuf, m.gate, m.beta, m.z, (const float*) wnm->data, EPS, m.qkv, m.y, m.y_h, T, m.cs);
     if (!native_proj(m.gemm, wo, m.y_h, m.bo, T, v.name("ssm_out.weight"), err)) return false;
+    if (loop_on)   // the LoRA input is the recurrence output the projection consumes (FP16 rows)
+        loopns::loop_lora_add_f16(m.y_h, (int) ZV, m.bo, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut, (int) T, m.cs);
     ++gdn_index;
     return true;
 }

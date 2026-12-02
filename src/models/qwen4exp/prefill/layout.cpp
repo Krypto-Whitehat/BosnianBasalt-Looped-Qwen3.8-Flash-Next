@@ -1,4 +1,5 @@
 #include "state.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "layout.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
@@ -249,6 +250,10 @@ bool Prefill::carve(size_t T, void* alloc) {
     core::SessionState& ss = *m.ss;
     bool ok = true;
     m.R = o.take<float>(T * D, ok);
+    if (basalt::models::qwen4exp::loopns::loop_adapter().loaded()) {
+        m.R_anchor = o.take<float>(T * D, ok);
+        m.R_mprev = o.take<float>(T * D, ok);
+    }
     m.inj = o.take<float>(T * HC, ok);
     m.mixed = o.take<float>(T * N, ok); m.mixed_bf = o.take<uint16_t>(T * N, ok);
     m.mixed_h = o.take<uint16_t>(T * N, ok); m.bo = o.take<float>(T * N, ok);

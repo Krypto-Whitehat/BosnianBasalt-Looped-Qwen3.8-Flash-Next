@@ -200,8 +200,8 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     stamp(l, 6);
     native_quantize_q8_1(v_.y_, v_.xq_, (int) ZV, n, cs);
     dense_proj(4, wout->native_type, wout->native_data, v_.xq_, v_.bo_, (int) ZV, (int) N, n, cs);
-    if (has_out_l)
-        loopns::loop_lora_add(xm, (int) N, v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut, n, cs);
+    if (has_out_l)   // the LoRA input is the projection's own input: the recurrence output y, not xm
+        loopns::loop_lora_add(v_.y_, (int) ZV, v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut, n, cs);
     gdn_done:;
     return true;
 }

@@ -1,4 +1,5 @@
 #include "run.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/core/progress.hpp"
@@ -68,9 +69,41 @@ bool Prefill::Run::Chunk::execute() {
     if (!inputs()) return false;
     if (!start_stream()) return false;
     m.ahead_layer[0] = m.ahead_layer[1] = m.guess_layer = -1;
-    for (int64_t l = LB; l < LE; ++l) {
-        if (!layer(l)) return false;
+    // ---- the looped-core schedule: with the adapter loaded the chunk runs the core's extra passes inline;
+    // the pass-entry tensor ops on R and the snapshot copies are stream-ordered between the layer calls.
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const bool loop_on = loopns::loop_adapter().loaded();
+    const std::vector<loopns::LoopStep> plan =
+        loop_on ? loopns::build_loop_schedule(g.n_layers, g.qsa_interval, LB, LE) : std::vector<loopns::LoopStep>();
+    const int64_t n_steps = loop_on ? (int64_t) plan.size() : (LE - LB);
+    const int64_t Dm = (int64_t) g.hc * g.n_embd;
+    for (int64_t sidx = 0; sidx < n_steps; ++sidx) {
+        if (loop_on) {
+            const loopns::LoopStep& stp = plan[(size_t) sidx];
+            // pass-entry ops on R BEFORE the step reads it (stream-ordered behind the previous step's write)
+            if (stp.save_anchor_before)
+                cudaMemcpyAsync(m.R_anchor, m.R, (size_t) T * Dm * 4, cudaMemcpyDeviceToDevice, m.cs);
+            if (stp.run_workspace_entry)
+                loopns::loop_workspace_entry(m.R_anchor, m.R_mprev, m.R, stp.pass - 1, (int) T, m.cs);
+            if (stp.run_cross_pass_mixer)
+                loopns::loop_cross_pass_mixer(m.R, m.R_mprev, m.R, stp.pass - 1, stp.core_step, (int) T, m.cs);
+            loopns::loop_step_context().on = true;
+            loopns::loop_step_context().pass = stp.pass;
+            loopns::loop_step_context().core_step = stp.core_step;
+            loopns::loop_step_context().layer = stp.layer;
+            loopns::loop_step_context().gdn_slot = stp.gdn_slot;
+            loopns::loop_step_context().qsa_slot = stp.qsa_slot;
+            if (!layer(stp.layer)) return false;
+            // pass-boundary snapshots AFTER the step's write completed in stream order
+            if (stp.save_anchor_after)
+                cudaMemcpyAsync(m.R_anchor, m.R, (size_t) T * Dm * 4, cudaMemcpyDeviceToDevice, m.cs);
+            if (stp.save_mprev_after)
+                cudaMemcpyAsync(m.R_mprev, m.R, (size_t) T * Dm * 4, cudaMemcpyDeviceToDevice, m.cs);
+        } else {
+            if (!layer(LB + sidx)) return false;
+        }
     }
+    if (loop_on) loopns::loop_step_context().on = false;
     return true;
 }
 

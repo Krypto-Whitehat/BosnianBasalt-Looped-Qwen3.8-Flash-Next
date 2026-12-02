@@ -333,8 +333,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
     PdlScope ps(pdl);   // after the gate kernel
     if (!attn_q8) native_quantize_q8_1(v_.attn32_, v_.xq_, (int) (NH * HD), n, cs);
     dense_proj(16, wo->native_type, wo->native_data, v_.xq_, v_.bo_, (int) (NH * HD), (int) N, n, cs);
-    if (has_o_l)
-        loopns::loop_lora_add(xm, (int) N, v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO, n, cs);
+    if (has_o_l)   // the LoRA input is the attention output the projection consumes, not xm
+        loopns::loop_lora_add(v_.attn32_, (int) (NH * HD), v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO, n, cs);
     return true;
 }
 
