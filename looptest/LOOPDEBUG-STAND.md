@@ -366,3 +366,27 @@ Non-loop unverändert: dort ist step = layer - lb, also ring identisch.
 1. spec=2 quicktest: Output '42'?
 2. spec=6 (Referenz-Produktionsconfig)
 3. Sonden-Verhalten: sollte keine Migration/Korruption mehr zeigen
+
+---
+
+## ERGEBNIS: DER RING-FIX IST VERIFIZIERT — GELÖST
+
+Validation mit dem step-indexierten Ring-Fix:
+
+| Test | Ergebnis |
+|---|---|
+| quicktest spec=2 | `output: '42'` ✓ |
+| quicktest spec=6 (Referenz-Produktionsconfig) | `output: '42'` ✓ dl=3.3 acc=100% |
+| 17+25 (120 max_tokens) | `'42'` ✓ |
+| Katzen-Satz | `'Cats are independent, curious animals that often enjoy napping in sunny spots.'` ✓ |
+| Hauptstadt Frankreich | `'Paris'` ✓ |
+| Zählen 1-10 | `'1, 2, 3, 4, 5, 6, 7, 8, 9, 10'` ✓ |
+| Robot-Story, 133 Tokens über ~40 Fenster | kohärente drei Sätze ✓ |
+
+Die gesamte T=3/T=6-Korruption, das Migration-Muster und die Output-Garbage hatten eine
+gemeinsame Ursache: Pass-1-MoE las stale Expert-Pläne. Alle früheren Hypothesen
+(State-Kontinuität, Commit-Replay, Coda/Head, multi-token-Kernel) waren Nebenbefunde
+oder Artefakte dieser einen Korruptionsquelle.
+
+Verbleibende Bereinigung (nicht kritisch): Sonden-Infrastruktur (basalt_loop_probe_pub),
+session_token/session_capture_token ohne Loop-Schedule (ungenutzt im serve-Pfad).
