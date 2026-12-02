@@ -1,0 +1,9 @@
+loopdiag verify-window: q=0 T=6 R norm 1.57121 bad 0
+loopdiag verify-window: q=6 T=6 R norm 0.393939 bad 0
+loopdiag verify-window: q=12 T=6 R norm 0.38696 bad 0
+loopdiag verify-window: q=18 T=6 R norm 0.328215 bad 0
+loopdiag verify-window: q=24 T=6 R norm 0.347063 bad 0
+loopdiag verify-window: q=30 T=6 R norm 0.43012 bad 0
+loopdiag verify-window: q=36 T=6 R norm 1.12463 bad 0
+loopdiag verify-window: q=42 T=6 R norm 0.706371 bad 0
+loopdiag verify-window: q=48 T=3 R norm 0.827472 bad 0

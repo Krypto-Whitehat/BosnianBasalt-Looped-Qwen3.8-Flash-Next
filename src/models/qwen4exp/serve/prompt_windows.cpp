@@ -1,4 +1,8 @@
 // src/models/qwen4exp/serve/prompt_windows.cpp - request prompt_windows operations.
+#include <vector>
+#include <cmath>
+#include <cstdio>
+#include <cuda_runtime.h>
 #include "basalt/models/qwen4exp/shared_names.hpp"
 #include "qfn_request.hpp"
 
@@ -43,6 +47,21 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
             return false;
         }
         if (!runtime_.ver.commit(T, e) || (runtime_.mtp_on && !runtime_.mtp.prefill(runtime_.ver.final_R_all(), nxt.data(), T, q, e))) return false;
+        if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
+            const float* devR = runtime_.ver.final_R_all();
+            const int64_t row = 10240;   // hc x n_embd des modells (diagnose)
+            std::vector<float> h((size_t) T * row);
+            if (cudaMemcpy(h.data(), devR, (size_t) T * row * 4, cudaMemcpyDeviceToHost) == cudaSuccess) {
+                double acc = 0; int64_t bad = 0;
+                for (float x : h) { if (!std::isfinite(x)) ++bad; else acc += (double) x * x; }
+                FILE* f = std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.txt", "a");
+                if (f) {
+                    std::fprintf(f, "loopdiag verify-window: q=%lld T=%d R norm %.6g bad %lld\n",
+                                 (long long) q, T, std::sqrt(acc / (double) h.size()), (long long) bad);
+                    std::fclose(f);
+                }
+            }
+        }
         q += T;
         runtime_.pp_reached = q;
     }
