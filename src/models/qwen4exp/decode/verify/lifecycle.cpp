@@ -1,3 +1,4 @@
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/core/device_copy.hpp"
 #include "common.hpp"
 #include "expert_plan.hpp"
@@ -220,21 +221,25 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
         tok_ = b.take<int32_t>(T); step_ = b.take<int32_t>(T * basalt::kernels::kStepCount);
         pos_ = b.take<int32_t>(T * (NH + NKV + IQ)); commit_ = b.take<int32_t>(2 + T);
         ple_ = b.take<float>(T * N); emb_ = b.take<float>(T * N); R_ = b.take<float>(T * HC * N);
+        loop_anchor_ = b.take<float>(T * HC * N); loop_mprev_ = b.take<float>(T * HC * N);
+        loop_ab_a_ = b.take<float>(T * HV); loop_ab_b_ = b.take<float>(T * HV);
         mixed_ = b.take<float>(T * N); bo_ = b.take<float>(T * N);
         inj_ = b.take<float>(T * HC); inj2_ = b.take<float>(T * HC);
         lo_ = b.take<float>(T * (uint64_t) g.hc_lr); rs_ = b.take<float>(T * HC); xn_ = b.take<float>(T * HC * N);
         xq_ = b.take<uint8_t>(basalt::kernels::native_q8_1_bytes(max_in, (int) T));
         sh_xq_ = b.take<uint8_t>(basalt::kernels::native_q8_1_bytes(max_in, (int) T));
-        qkv_L_ = b.take<float>(nG * T * C); h_L_ = b.take<float>(nG * T * C);
-        gate_L_ = b.take<float>(nG * T * HV); beta_L_ = b.take<float>(nG * T * HV);
+        const uint64_t nG_slots = (uint64_t) std::max<int64_t>((int64_t) nG, ss.gdn_ord0 + ss.gdn_alloc);
+        qkv_L_ = b.take<float>(nG_slots * T * C); h_L_ = b.take<float>(nG_slots * T * C);
+        gate_L_ = b.take<float>(nG_slots * T * HV); beta_L_ = b.take<float>(nG_slots * T * HV);
         z_ = b.take<float>(T * ZV); y_ = b.take<float>(T * ZV);
         qfull_ = b.take<float>(T * NH * 2 * HD); qcur_ = b.take<float>(T * NH * HD);
         kcur_ = b.take<float>(T * NKV * HD); vcur_ = b.take<float>(T * NKV * HD);
-        idx_raw_L_ = b.take<float>(nQ * T * ID); qidx_ = b.take<float>(T * IQ * ID);
+        const uint64_t nQ_slots = (uint64_t) std::max<int64_t>((int64_t) nQ, ss.qsa_ord0 + ss.qsa_alloc);
+        idx_raw_L_ = b.take<float>(nQ_slots * T * ID); qidx_ = b.take<float>(T * IQ * ID);
         scores_ = b.take<float>(T * (uint64_t) max_blocks_); sel_ = b.take<int32_t>(T * (uint64_t) cap_);
         attn_ = b.take<float>(T * NH * HD); attn32_ = b.take<float>(T * NH * HD);
         attn_scratch_ = b.take<float>(T * (uint64_t) attn_scratch_floats_);
-        tail_snap_ = b.take<float>(nQ * TS);
+        tail_snap_ = b.take<float>(nQ_slots * TS);
         logits_ = b.take<float>(T * (uint64_t) g.n_expert); w_ = b.take<float>(T * K); ids_ = b.take<int32_t>(T * K);
         shared_ = b.take<float>(T * N); parts_ = b.take<float>(T * K * N); hit_out_ = b.take<float>(T * K * N);
         hit_slot_ = b.take<int32_t>(T * K); hit_dst_ = b.take<int32_t>(T * K); hit_count_ = b.take<int32_t>(4);
@@ -318,6 +323,8 @@ bool Verifier::init(const WeightTable& wt, const ModelGeometry& g, SessionState&
         int sms = 0;
         cudaDeviceGetAttribute(&sms, cudaDevAttrMultiProcessorCount, device_ >= 0 ? device_ : 0);
         fin_blocks_ = sms;
+        if (basalt::models::qwen4exp::loopns::loop_adapter().loaded())
+            fin_blocks_ = 0;   // the looped commit replays per pass slot, outside the finisher's block protocol
         mid_max_t_ = sms < 160 ? basalt::kernels::kMidChainMaxT : 4;
     }
     if (!basalt::kernels::gdn_commit_lazy_none(commit_ctl_) ||

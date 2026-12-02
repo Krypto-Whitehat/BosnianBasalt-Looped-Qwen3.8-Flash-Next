@@ -1,4 +1,5 @@
 #include "basalt/core/device_copy.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "common.hpp"
 #include "expert_plan.hpp"
 #include "basalt/core/load_progress.hpp"
@@ -38,6 +39,10 @@ bool Verifier::dm_init(std::string& err) {
     else if (all_resident_) why = "every expert is resident";
     else if (hits_.h_res == nullptr) why = "no host residency table";
     else if ((int64_t) max_t_ * ss_->k > kDmCap) why = "the window is too large";
+    // the looped-core schedule revisits layers: the dm ring is sized and indexed by linear window
+    // position (le_-lb_, l-lb_), which collides across passes — the plain doorbell path rings
+    // ordinally per execution and is correct with revisits (correctness first; dm-loop integration later)
+    else if (basalt::models::qwen4exp::loopns::loop_adapter().loaded()) why = "the looped-core schedule is active";
     for (int64_t l = 0; why == nullptr && l < g.n_layers; ++l) {
         const auto& f = lay.fmt[(size_t) l];
         if (!dec_moe_formats_ok(f.gu_type, f.d_type, f.n_embd, f.n_ff, f.up_type)) why = "an expert format the kernels do not cover";

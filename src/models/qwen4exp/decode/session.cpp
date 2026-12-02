@@ -5,6 +5,7 @@
 #include "basalt/models/qwen4exp/decode/kv_arena.hpp"
 
 #include "basalt/models/qwen4exp/kernels/qsa.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/quantize_act.hpp"
 #include "basalt/models/qwen4exp/kernels/s2_expert_grouped.hpp"
@@ -52,8 +53,10 @@ uint64_t session_bytes(const ModelGeometry& g, int64_t max_cells, int64_t k, int
     // QSA layers are `l % interval == interval-1`, so exactly `bound / interval` of them live below `bound`
     const int64_t I = std::max<int64_t>(g.qsa_interval, 1);
     const int64_t q_lo = layer_lo / I, q_hi = layer_hi / I;
-    const int64_t q_n = std::max<int64_t>(q_hi - q_lo, g.n_qsa_layers() > 0 ? 1 : 0);
-    const int64_t gdn_n = std::max<int64_t>((layer_hi - layer_lo) - std::max<int64_t>(q_hi - q_lo, 0), 0);
+    const int64_t extra_q = basalt::models::qwen4exp::loopns::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = basalt::models::qwen4exp::loopns::loop_extra_gdn_slots(layer_lo, layer_hi, I);
+    const int64_t q_n = std::max<int64_t>(q_hi - q_lo, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;
+    const int64_t gdn_n = std::max<int64_t>((layer_hi - layer_lo) - std::max<int64_t>(q_hi - q_lo, 0), 0) + extra_g;
     uint64_t n = 0;
     n += gdn_buffers_bytes(g);
     n += (uint64_t) gdn_n * gdn_state_floats(g) * 4;
@@ -64,6 +67,7 @@ uint64_t session_bytes(const ModelGeometry& g, int64_t max_cells, int64_t k, int
     n += moe_buffers_bytes(g, k);
     n += block_buffers_bytes(g);
     n += ple_hist_bytes();                       // the PLE's NG_HIST normalized history rows
+    n += 2 * (uint64_t) (g.hc * g.n_embd) * 4;   // loop_anchor + loop_mprev (only used when the adapter is loaded)
     return align_up(n, SESSION_STATE_ALIGN) + 4096;
 }
 
@@ -85,10 +89,12 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     s.layer_hi = layer_hi;
     const int64_t I = std::max<int64_t>(g.qsa_interval, 1);
     const int64_t q_n_range = layer_hi / I - layer_lo / I;
+    const int64_t extra_q = basalt::models::qwen4exp::loopns::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = basalt::models::qwen4exp::loopns::loop_extra_gdn_slots(layer_lo, layer_hi, I);
     s.qsa_ord0 = layer_lo / I;
-    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0);
+    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;
     s.gdn_ord0 = layer_lo - layer_lo / I;
-    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0);
+    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0) + extra_g;
 
     gdn_buffers_init(g, take(gdn_buffers_bytes(g)), s.gdn);
     s.gdn_state = (float*) take((uint64_t) s.gdn_alloc * gdn_state_floats(g) * 4);
@@ -100,7 +106,8 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     // owns the RoPE table that the others - and the prefill staging identity, and the MTP drafter - borrow.
     const uint64_t first = qsa_state_bytes(g, max_cells, true), rest = qsa_state_bytes(g, max_cells, false);
     s.qsa_state_arena = take(g.n_qsa_layers() > 0 ? first + (uint64_t) (s.qsa_alloc - 1) * rest : 0);
-    s.qsa_states = new QsaState[(size_t) g.n_qsa_layers()]();
+    const int64_t qsa_arr_n = std::max<int64_t>(g.n_qsa_layers() + extra_q, s.qsa_ord0 + s.qsa_alloc);
+    s.qsa_states = new QsaState[(size_t) qsa_arr_n]();
     s.qsa_buf_arena = take(qsa_buffers_bytes(g, max_cells));
 
     uint8_t* qp = (uint8_t*) s.qsa_state_arena;
@@ -119,6 +126,8 @@ uint64_t session_init(const ModelGeometry& g, int64_t max_cells, int64_t k, void
     // THE PLE HISTORY: NG_HIST rows of hc_dim floats, row-fastest.  Sequence state, carved here and zeroed by
     // `session_zero`; it survives every token, which is the whole point of a conv history.
     s.ple_hist = (float*) take(ple_hist_bytes());
+    s.loop_anchor = (float*) take((uint64_t) (g.hc * g.n_embd) * 4);
+    s.loop_mprev = (float*) take((uint64_t) (g.hc * g.n_embd) * 4);
     s.R = s.block.R;
     return used;
 }
@@ -198,6 +207,8 @@ void session_zero(SessionState& s, const ModelGeometry& g, const float* R_init, 
     }
     // every owned GDN layer's recurrence and conv history
     cudaMemsetAsync(s.gdn_state, 0, (size_t) s.gdn_alloc * gdn_state_floats(g) * 4, cs);
+    if (std::getenv("BASALT_LOOP_ZERODBG") != nullptr)
+        std::fprintf(stderr, "ZERODBG gdn_state=%p alloc=%lld floats=%llu ord0=%lld\n", (void*) s.gdn_state, (long long) s.gdn_alloc, (unsigned long long) gdn_state_floats(g), (long long) s.gdn_ord0);
     // and every owned QSA layer's cache and indexer
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_state_zero(s.qsa_states[s.qsa_ord0 + j], g, stream);
     // **AND THE PLE'S CONV HISTORY AND TOKEN WINDOW.**  A sequence that started with a warm history would
@@ -230,11 +241,16 @@ uint64_t prompt_session_layout(const ModelGeometry& g, int64_t max_cells, int64_
     s.layer_lo = layer_lo;
     s.layer_hi = layer_hi;
     s.qsa_ord0 = layer_lo / I;
-    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0);   // the primary state, as session_init
+    const int64_t extra_q = basalt::models::qwen4exp::loopns::loop_extra_qsa_slots(layer_lo, layer_hi, I);
+    const int64_t extra_g = basalt::models::qwen4exp::loopns::loop_extra_gdn_slots(layer_lo, layer_hi, I);
+    s.qsa_alloc = std::max<int64_t>(q_n_range, g.n_qsa_layers() > 0 ? 1 : 0) + extra_q;   // the primary state, as session_init
     s.gdn_ord0 = layer_lo - layer_lo / I;
-    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0);
+    s.gdn_alloc = std::max<int64_t>((layer_hi - layer_lo) - q_n_range, 0) + extra_g;
     s.gdn_state = (float*) take((uint64_t) s.gdn_alloc * gdn_state_floats(g) * 4);
-    if (s.qsa_states == nullptr && g.n_qsa_layers() > 0) s.qsa_states = new QsaState[(size_t) g.n_qsa_layers()]();
+    if (s.qsa_states == nullptr && g.n_qsa_layers() > 0) {
+        const int64_t qn = std::max<int64_t>(g.n_qsa_layers() + extra_q, s.qsa_ord0 + s.qsa_alloc);
+        s.qsa_states = new QsaState[(size_t) qn]();
+    }
     const uint64_t per = qsa_prompt_state_bytes(g, max_cells);
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_prompt_state_carve(g, max_cells, take(per), s.qsa_states[s.qsa_ord0 + j]);
     s.ple_hist = (float*) take(ple_hist_bytes());
@@ -264,6 +280,8 @@ void prompt_session_carve(const ModelGeometry& g, int64_t max_cells, int64_t k, 
 void prompt_session_clear(SessionState& s, const ModelGeometry& g, void* stream) {
     cudaStream_t cs = (cudaStream_t) stream;
     cudaMemsetAsync(s.gdn_state, 0, (size_t) s.gdn_alloc * gdn_state_floats(g) * 4, cs);
+    if (std::getenv("BASALT_LOOP_ZERODBG") != nullptr)
+        std::fprintf(stderr, "ZERODBG gdn_state=%p alloc=%lld floats=%llu ord0=%lld\n", (void*) s.gdn_state, (long long) s.gdn_alloc, (unsigned long long) gdn_state_floats(g), (long long) s.gdn_ord0);
     for (int64_t j = 0; j < s.qsa_alloc; ++j) qsa_prompt_state_clear(s.qsa_states[s.qsa_ord0 + j], g, stream);
     cudaMemsetAsync(s.ple_hist, 0, (size_t) ple_hist_bytes(), cs);
     s.ple_prev[0] = -1;
@@ -893,25 +911,57 @@ bool session_token(const WeightTable& tables, const ModelGeometry& g, int64_t po
     int64_t qsa_index = 0;
     int64_t gdn_index = 0;
 
-    for (int64_t l = 0; l < g.n_layers; ++l) {
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopAdapter& la = loopns::loop_adapter();
+    const bool loop_on = la.loaded();
+    const std::vector<loopns::LoopStep> loop_plan =
+        loop_on ? loopns::build_loop_schedule(g.n_layers, g.qsa_interval, 0, g.n_layers) : std::vector<loopns::LoopStep>();
+    const int64_t n_steps = loop_on ? (int64_t) loop_plan.size() : g.n_layers;
+
+    for (int64_t step = 0; step < n_steps; ++step) {
+        const int64_t l = loop_on ? loop_plan[step].layer : step;
+        if (loop_on) {
+            const loopns::LoopStep& stp = loop_plan[step];
+            loopns::loop_step_context().on = true;
+            loopns::loop_step_context().pass = stp.pass;
+            loopns::loop_step_context().core_step = stp.core_step;
+            loopns::loop_step_context().layer = l;
+            // ---- pass-boundary tensor ops on the residual stream R (between layers) ----
+            if (stp.save_anchor_before)
+                cudaMemcpyAsync(s.loop_anchor, s.R, (size_t) (g.hc * g.n_embd) * 4, cudaMemcpyDeviceToDevice, cs);
+            if (stp.run_workspace_entry)
+                loopns::loop_workspace_entry(s.loop_anchor, s.loop_mprev, s.R, stp.pass - 1, 1, cs);
+            if (stp.run_cross_pass_mixer)
+                loopns::loop_cross_pass_mixer(s.R, s.loop_mprev, s.R, stp.pass - 1, stp.core_step, 1, cs);
+        }
         // THE GDN LAYERS EACH GET THEIR OWN STATE, and `GdnBuffers` carries it - so the session points the
         // shared scratch at the right slice before each call.  Sharing one state across 36 layers would make
         // every layer start from the previous layer's recurrence, which produces a perfectly finite answer.
         if (!is_qsa_layer(g, l)) {
-            s.gdn.state = s.gdn_state + (size_t) gdn_index * gdn_state_floats(g);
+            const int64_t slot = loop_on ? loop_plan[step].gdn_slot : gdn_index;
+            s.gdn.state = s.gdn_state + (size_t) slot * gdn_state_floats(g);
             s.gdn.conv_state = s.gdn.state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
             ++gdn_index;
         }
 
         err.clear();
         const bool ok = is_qsa_layer(g, l)
-            ? block_layer(tables, g, l, pos, pos_base, s.gdn, s.qsa_states[qsa_index], s.qsa_bufs, s.moe, s.k,
+            ? block_layer(tables, g, l, pos, pos_base, s.gdn,
+                          s.qsa_states[loop_on ? loop_plan[step].qsa_slot : qsa_index], s.qsa_bufs, s.moe, s.k,
                           s.block, parts, stream, err, nullptr, s.ple.ready() ? &s.ple : nullptr)
             : block_layer(tables, g, l, pos, pos_base, s.gdn, s.qsa_states[0], s.qsa_bufs, s.moe, s.k,
                           s.block, parts, stream, err, nullptr, s.ple.ready() ? &s.ple : nullptr);
         if (!ok) {
             err = "layer " + std::to_string(l) + ": " + err;
             return false;
+        }
+        if (loop_on) {
+            const loopns::LoopStep& stp = loop_plan[step];
+            // ---- post-layer snapshots the mixer chain needs (the residual R after this layer) ----
+            if (stp.save_anchor_after)
+                cudaMemcpyAsync(s.loop_anchor, s.R, (size_t) (g.hc * g.n_embd) * 4, cudaMemcpyDeviceToDevice, cs);
+            if (stp.save_mprev_after)
+                cudaMemcpyAsync(s.loop_mprev, s.R, (size_t) (g.hc * g.n_embd) * 4, cudaMemcpyDeviceToDevice, cs);
         }
         if (is_qsa_layer(g, l)) ++qsa_index;
 

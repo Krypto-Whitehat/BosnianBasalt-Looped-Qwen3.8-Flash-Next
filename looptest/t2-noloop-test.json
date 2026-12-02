@@ -1,0 +1,34 @@
+{
+ "version": 2,
+ "models": [
+  {
+   "model": "C:/Users/corov/Desktop/Basalt Edition/models/Qwen3.8-FN-GSQ-RCO-IQ3_XXS.basalt",
+   "alias": "looptest",
+   "gpu": "0",
+   "max-context": 8192,
+   "kv-resident": 2048,
+   "vision": "off",
+   "parallel": 1,
+   "kv": "int8"
+  }
+ ],
+ "engine": {
+  "resident-experts": true,
+  "resident-budget-gib": 18,
+  "vram-reserve-mib": 896,
+  "rope-scaling": "yarn",
+  "rope-scale": 2,
+  "spec": 6,
+  "mtp-max-t": 8,
+  "route-tail-skip": 7,
+  "route-prior": true,
+  "reasoning-budget-tokens": 16384,
+  "answer-room": "auto",
+  "expert-profile": "C:/Users/corov/Desktop/Basalt Edition/learned-gsq-rco.prof",
+  "kv-resident": 2048
+ },
+ "server": {
+  "host": "127.0.0.1",
+  "port": 8096
+ }
+}

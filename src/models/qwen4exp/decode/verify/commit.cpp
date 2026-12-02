@@ -9,6 +9,8 @@
 #include "basalt/models/qwen4exp/kernels/ngram.hpp"
 #include "basalt/models/qwen4exp/kernels/qsa.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
+#include "basalt/kernels/gdn_window.hpp"
 #include <algorithm>
 #include <atomic>
 #include <exception>
@@ -113,7 +115,45 @@ bool Verifier::capture_commit(std::string& err) {
         gdn_commit_begin(commit_ctl_, m_commit_ + 2 + MT, m_pend_, cm_);
         int64_t qsa_index = 0;
         for (int64_t l = 0; l < lb_; ++l) qsa_index += is_qsa_layer(g, l) ? 1 : 0;
-        {   // every QSA layer's indexer appends in one launch, every GDN layer's replay in another
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const bool loop_commit = loopns::loop_adapter().loaded() && lb_ == 0 && le_ >= g.n_layers;
+        if (loop_commit) {
+            // the reference's looped commit: walk the loop schedule and commit every pass's own slot - the extra
+            // passes' recurrence/conv states and indexer tails live at their slot ordinals, not the physical ones,
+            // so the batched physical run never reaches them (and their states would stay at the window-zero forever)
+            const int64_t C = g.ssm_conv_channels, HV = g.ssm_v_heads, HK = g.ssm_k_heads;
+            const uint64_t gdn_floats = (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size +
+                                        (uint64_t) g.ssm_conv_channels * (g.ssm_d_conv - 1);
+            const std::vector<loopns::LoopStep> plan = loopns::build_loop_schedule(g.n_layers, g.qsa_interval, lb_, le_);
+            for (size_t sidx = 0; sidx < plan.size() && ok; ++sidx) {
+                const loopns::LoopStep& stp = plan[sidx];
+                const LayerView v(*wt_, stp.layer);
+                if (!is_qsa_layer(g, stp.layer)) {
+                    const int64_t gi = stp.gdn_slot;
+                    const WeightRef* wnm = need(v, "ssm_norm.weight", err);
+                    if (wnm == nullptr || gi < 0) { ok = false; break; }
+                    float* state = ss.gdn_state + (size_t) (gi - ss.gdn_ord0) * gdn_floats;
+                    float* conv = state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
+                    gdn_conv_commit(conv, qkv_L_ + (size_t) gi * MT * C, (int) C, commit_, cm_);
+                    gdn_step_norm_multi(state, h_L_ + (size_t) gi * MT * C, (int) C, gate_L_ + (size_t) gi * MT * HV,
+                                        beta_L_ + (size_t) gi * MT * HV, z_, (const float*) wnm->data, EPS, y_,
+                                        (int) HK, (int) HV, (int) MT, commit_, cm_, (int) MT);
+                } else {
+                    const int64_t qi = stp.qsa_slot;
+                    if (qi < 0) { ok = false; break; }
+                    const QsaState& st = ss.qsa_states[qi];
+                    const WeightRef* wikn = need(v, "indexer.k_norm.weight", err);
+                    if (!wikn) { ok = false; break; }
+                    copy_from_mapped(st.idx_tail, tail_snap_ + (size_t) qi * TS, TS, cm_);
+                    const QsaIndexerBuffers ib{st.idx_tail, st.idx_dead, st.idx_pooled, st.idx_block_pos};
+                    for (int64_t t = 0; t < MT; ++t)
+                        native_qsa_indexer_append(idx_raw_L_ + (size_t) (qi * MT + t) * ID, commit_ + 2 + t, 0,
+                                                  (const float*) wikn->data, EPS, ib, s, st.max_cells,
+                                                  rope_scaling(), cm_);
+                }
+            }
+            if (ok && ss.ple.ready() && ple_stage()) copy_indexed(ss.ple.hist, hist_snap_, HS, commit_ + 1, HS, cm_);
+        } else {   // every QSA layer's indexer appends in one launch, every GDN layer's replay in another
             const GdnCommitLayers ga = commit_gdn_args();
             QsaCommitLayers qa;
             qa.pos = commit_ + 2; qa.epsilon = EPS; qa.n_tok = (int) MT;

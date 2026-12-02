@@ -7,6 +7,12 @@
 namespace basalt::models::qwen4exp {
 
 struct Options : CommonOptions {
+    // ---- looped-qwen adapter (ported from alesha-pro/Strata feat/looped-qwen4exp) ----
+    // --loop-adapter <ckpt.safetensors>: recurrent-core adapter, T passes over core layers.
+    // off by default; when unset, zero overhead and byte-identical execution.
+    std::string loop_adapter;
+    int loop_passes = 2;          // T (2..8 when the adapter is set)
+    float loop_cd_omega = 0.0f;   // optional ratio-preserving LoopCD-Hidden strength
     int64_t ple_row_cache = 1 << 20;   ///< bounded row cache (rows of 90 B); 0 disables
     int ple_inflight = 256;   // the prompt path reads a chunk's rows at once, so the SSD stays busy
     double ple_delay_us = 0;           ///< fault injection: every row read completes no earlier than this

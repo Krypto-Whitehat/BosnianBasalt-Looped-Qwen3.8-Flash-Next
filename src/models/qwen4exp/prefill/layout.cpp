@@ -1,4 +1,5 @@
 #include "state.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "layout.hpp"
 #include "basalt/ggml/ggml.h"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
@@ -249,6 +250,10 @@ bool Prefill::carve(size_t T, void* alloc) {
     core::SessionState& ss = *m.ss;
     bool ok = true;
     m.R = o.take<float>(T * D, ok);
+    if (basalt::models::qwen4exp::loopns::loop_adapter().loaded()) {
+        m.R_anchor = o.take<float>(T * D, ok);
+        m.R_mprev = o.take<float>(T * D, ok);
+    }
     m.inj = o.take<float>(T * HC, ok);
     m.mixed = o.take<float>(T * N, ok); m.mixed_bf = o.take<uint16_t>(T * N, ok);
     m.mixed_h = o.take<uint16_t>(T * N, ok); m.bo = o.take<float>(T * N, ok);
@@ -380,6 +385,7 @@ uint64_t Prefill::bytes_needed(const core::ModelGeometry& g, const core::Session
     auto f = [&](size_t n) { o.take<float>(n, ok); };
     // `carve`'s order, buffer for buffer: R, inj, mixed, mixed_bf, mixed_h, bo (the hyper-connection rows live in the region).
     f(T * D);
+    if (basalt::models::qwen4exp::loopns::loop_adapter().loaded()) { f(T * D); f(T * D); }   // loop R_anchor + R_mprev
     f(T * HC); f(T * N); o.take<uint16_t>(T * N, ok); o.take<uint16_t>(T * N, ok); f(T * N);
     o.take<int32_t>(T * basalt::kernels::kStepCount, ok);
     basalt::kernels::QsaShapes s = basalt::kernels::qsa_real_shapes();

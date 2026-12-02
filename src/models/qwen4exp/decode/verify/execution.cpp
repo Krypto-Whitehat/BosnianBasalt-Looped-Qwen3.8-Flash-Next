@@ -5,6 +5,7 @@
 #include "diagnostics.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/core/on_device.hpp"
 #include "basalt/platform/compiler.hpp"
 #include "basalt/kernels/cpu/pool.hpp"
@@ -172,6 +173,12 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
     fl_.T = T;
     fl_.pos0 = pos0;
     fl_.k = 0;
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        if (loopns::loop_adapter().loaded())
+            loop_plan_ = loopns::build_loop_schedule(g.n_layers, g.qsa_interval, lb_, le_);
+        else if (!loop_plan_.empty()) loop_plan_.clear();
+    }
     fl_.waiting = false;
     fl_.do_ple = do_ple;
     fl_.sampled = sampled;
@@ -221,10 +228,11 @@ int Verifier::serve_poll(PoolMultiFn pool, void* user, std::string& err) {
     const uint32_t* const ple_rows = fl_.ple_rows.data();
     volatile uint32_t* const seq = h_seq_;
     volatile uint32_t* const flag = h_flag_;
-    const int64_t steps = le_ - lb_;
+    const bool loop_on = !loop_plan_.empty();
+    const int64_t steps = loop_on ? (int64_t) loop_plan_.size() : le_ - lb_;
     while (fl_.k < steps) {
         const int64_t k = fl_.k;
-        const int64_t l = lb_ + k;
+        const int64_t l = loop_on ? loop_plan_[(size_t) k].layer : lb_ + k;
         const uint32_t want = (uint32_t) (k + 1);
         if (!fl_.waiting) {
             fl_.waiting = true;

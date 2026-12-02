@@ -26,7 +26,10 @@ using namespace verify_detail;
 bool Verifier::WindowRecorder::post(int64_t l) {
     using namespace basalt::kernels;
     const int n = T;
-    const uint32_t ring = (uint32_t) (l - v_.lb_ + 1);
+    // the ring sequence is per SCHEDULE STEP, not per layer: the host publishes each step's plan under the step's
+    // own number (serve_poll's want = k + 1), so a loop pass that re-runs a layer must wait on its step's ring -
+    // the physical layer's ring was already satisfied in pass 0 and the read would race the host's next publish
+    const uint32_t ring = (uint32_t) (step_idx + 1);
     const int64_t cap = (int64_t) n * K, capx = (int64_t) v_.max_t_ * K;
     int32_t* pl = v_.plan_;
     const int32_t* p_counts = pl;

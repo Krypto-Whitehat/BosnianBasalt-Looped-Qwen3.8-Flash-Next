@@ -75,6 +75,7 @@ struct Verifier::WindowRecorder {
     kernels::DmRouteArgs glue_ring;   // the ring's work for post's gate/up launch
 
     bool fuse_head_gr = false;
+    int64_t step_idx = 0;   // the schedule step of the layer being recorded: the ring sequence is per step, not per layer
 };
 
 }  // namespace basalt::core

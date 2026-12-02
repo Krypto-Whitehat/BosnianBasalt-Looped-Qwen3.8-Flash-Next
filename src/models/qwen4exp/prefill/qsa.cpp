@@ -14,6 +14,7 @@
 #include "basalt/core/diag.hpp"
 #include "basalt/log.hpp"
 #include "basalt/models/qwen4exp/prefill/kernels.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include <algorithm>
 #include <cstring>
 #include <exception>
@@ -24,7 +25,11 @@ using namespace detail;
 
 bool Prefill::Run::Chunk::qsa(const core::LayerView& v) {
     // ======================= QSA =======================
-    const core::QsaState& st = ss.qsa_states[qsa_index];
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+    const bool loop_on = lctx.on;
+    const int64_t qi_state = loop_on ? lctx.qsa_slot : qsa_index;
+    const core::QsaState& st = ss.qsa_states[qi_state];
     const core::WeightRef *wq = need(v, "attn_q.weight", err), *wk = need(v, "attn_k.weight", err),
                           *wv = need(v, "attn_v.weight", err), *wo = need(v, "attn_output.weight", err),
                           *wik = need(v, "indexer.k_proj.weight", err),
@@ -34,8 +39,11 @@ bool Prefill::Run::Chunk::qsa(const core::LayerView& v) {
                           *wikn = need(v, "indexer.k_norm.weight", err);
     if (!wq || !wk || !wv || !wo || !wik || !wiq || !wqn || !wkn || !wiqn || !wikn) return false;
     if (!native_proj(m.gemm, wk, m.mixed_h, m.Kc, T, v.name("attn_k.weight"), err)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.Kc, (int) wk->ne1, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK, (int) T, m.cs);
     if (!native_proj(m.gemm, wv, m.mixed_h, m.Vc, T, v.name("attn_v.weight"), err)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.Vc, (int) wv->ne1, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV, (int) T, m.cs);
     if (!native_proj(m.gemm, wq, m.mixed_h, m.Qf, T, v.name("attn_q.weight"), err)) return false;
+    if (loop_on) loopns::loop_lora_add(m.mixed, (int) N, m.Qf, (int) wq->ne1, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ, (int) T, m.cs);
     if (!bf16_proj(m.gemm, wik, m.mixed_bf, m.idx_raw, T, v.name("indexer.k_proj.weight"), err)) return false;
     if (!bf16_proj(m.gemm, wiq, m.mixed_bf, m.q_idx, T, v.name("indexer.q_proj.weight"), err)) return false;
     rms_rows(m.Kc, (const float*) wkn->data, T * 2, 256, 256, EPS, m.cs);
@@ -168,6 +176,8 @@ bool Prefill::Run::Chunk::qsa(const core::LayerView& v) {
     if (st.kv_rot || st.kv_hybrid) basalt::kernels::fwht256_inplace_cuda(m.attn, T * 24, m.cs);
     gate_attn(m.attn, m.Qf, m.attn_h, T, m.cs);
     if (!native_proj(m.gemm, wo, m.attn_h, m.bo, T, v.name("attn_output.weight"), err)) return false;
+    if (loop_on)   // the LoRA input is the attention output the projection consumes (FP16 rows)
+        loopns::loop_lora_add_f16(m.attn_h, (int) wo->ne0, m.bo, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO, (int) T, m.cs);
     ++qsa_index;
     return true;
 }

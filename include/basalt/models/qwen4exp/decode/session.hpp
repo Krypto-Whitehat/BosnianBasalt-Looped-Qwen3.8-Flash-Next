@@ -49,6 +49,10 @@ struct SessionState {
     void* block_arena = nullptr;
 
     float* R = nullptr;             ///< alias of `block.R`, named for what it means at this level
+
+    // ---- looped-core adapter workspace (zero cost when the adapter is not loaded) ----
+    float* loop_anchor = nullptr;   ///< [hc_dim] residual snapshot entering the core on pass 0
+    float* loop_mprev = nullptr;    ///< [hc_dim] residual snapshot of the previous pass's core end
     int64_t k = 10;                 ///< experts per token
 
     // **THE LAYER-RANGE CARVE (multi-GPU).**  A split stage's session owns [layer_lo, layer_hi) and carves state only

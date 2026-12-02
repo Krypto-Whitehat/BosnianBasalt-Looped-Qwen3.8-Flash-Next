@@ -5,6 +5,7 @@
 #include "basalt/models/qwen4exp/decode/layout.hpp"
 #include "basalt/models/qwen4exp/kernels/cvec.hpp"
 #include "basalt/models/qwen4exp/prefill/kernels.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include <algorithm>
 #include <string>
 
@@ -38,7 +39,8 @@ bool Prefill::Run::Chunk::layer(int64_t l) {
         }
         // the attention half reads only the BF16 and FP16 images of the mixed rows
         up_mix(m.gemm, (const uint16_t*) wu->data, m.lo16, m.gated, m.R, m.grs, (const float*) wn->data,
-               half == 0 ? nullptr : m.mixed, m.mixed_bf, m.mixed_h, T, m.cs);
+               (half == 0 && !basalt::models::qwen4exp::loopns::loop_adapter().loaded()) ? nullptr : m.mixed,
+               m.mixed_bf, m.mixed_h, T, m.cs);
         if (!bf16_proj(m.gemm, wi, m.xn16, m.inj, T, si, err)) return false;
 
         if (half == 0 && !core::is_qsa_layer(g, l)) {
@@ -52,7 +54,10 @@ bool Prefill::Run::Chunk::layer(int64_t l) {
         // touches R in between (not the stage's last half, not before the PLE block of layer 1, not under a
         // control vector)
         const int64_t nl = half == 0 ? l : l + 1;
-        const bool fuse = nl < LE && !(half == 1 && nl == 1 && ple_on) &&
+        // with the looped core the write and the next norm must stay separate kernels: the pass-entry mixer
+        // ops on R are stream-ordered between two steps, and a fused norm would read R before they ran
+        const bool loop_on_pf = basalt::models::qwen4exp::loopns::loop_adapter().loaded();
+        const bool fuse = !loop_on_pf && nl < LE && !(half == 1 && nl == 1 && ple_on) &&
                           !(half == 1 && basalt::kernels::cvec().covers(l));
         const core::WeightRef* wnn = nullptr;
         if (fuse) {
