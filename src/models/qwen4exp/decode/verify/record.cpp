@@ -103,6 +103,11 @@ bool Verifier::WindowRecorder::run() {
     if (!pre(layer_of(0))) return false;
     for (int64_t s = 0; s < n_steps; ++s) {
         if (!post(layer_of(s))) return false;
+        if (loop_on && s == n_steps - 1) {
+            loop_probe(7, v_.R_, hcn, cs);   // head-input token 0
+            loop_probe(103, v_.R_ + hcn, hcn, cs);   // head-input token 1
+            loop_probe(104, v_.R_ + 2 * hcn, hcn, cs);   // head-input token 2
+        }
         if (loop_on) {
             // materialize first: the deferred FFN write sits in bo/inj2 and would otherwise be missing
             // from (or corrupted by) the snapshots and pass-entry mixer ops below. the schedule sets
@@ -162,7 +167,7 @@ bool Verifier::WindowRecorder::run() {
                 // the pass-entry tensor ops on R, stream-ordered before the next step's pre
                 if (nx.save_anchor_before)
                     cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
-                if (nx.run_workspace_entry)
+                if (nx.run_workspace_entry && std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/wsoff.on", "r") == nullptr)
                     loopns::loop_workspace_entry(v_.loop_anchor_, v_.loop_mprev_, v_.R_, nx.pass - 1, T, cs);
                 if (nx.run_cross_pass_mixer && std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/mixeroff.on", "r") == nullptr)
                     loopns::loop_cross_pass_mixer(v_.R_, v_.loop_mprev_, v_.R_, nx.pass - 1, nx.core_step, T, cs);

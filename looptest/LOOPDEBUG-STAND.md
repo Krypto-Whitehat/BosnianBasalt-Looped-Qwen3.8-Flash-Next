@@ -285,3 +285,37 @@ T=2-Lauf, named probes (slots 0-6):
 Verdaechtige Struktur im Coda-Schedule: die Coda-Schichten laufen mit `pass = 0` und `base_gdn/base_qsa`-Slots — sie teilen die Pass-0-State-Ordinale. Zu pruefen: liest die Coda die Pass-1-Endwerte als Input oder ueberschreibt der pass=0-Kontext die R-Zeilen mit Vererbtem?
 
 Weitere offene Punkte: slot 7 (final-coda-entry) wird in der Auslese gar nicht gelesen (names hat nur 7 Eintraege 0-6). Der Head-Input in record_head.cpp im Loop-Modus ist nie auditiert worden — welche Zeilen (welcher Pass) der Head liest.
+
+
+## Ablation-Beweislage Output-Problem (2026-06-23, spaet) — STRUKTURKORRUPTION bestaetigt
+
+Output-Tests (alle spec=1/2, gleiche Build):
+- Adapter ON, alles aktiv: '!!!...' garbage
+- loraoff (ALLE LoRA-Hooks aus): '!!!...' garbage
+- loraoff + mixeroff: '!!!...' garbage
+- loraoff + mixeroff + wsoff (workspace entry aus): '!!!...' garbage
+- Adapter OFF: '42' korrekt
+
+**Konsequenz: selbst mit allen trainierten Loop-Eingriffen deaktiviert korumpiert die reine Pass-1-Wiederholung die Rechnung.** Der Bug steckt in der State-Verwaltung der Loop-Paesse (GDN-Recurrence-States, Conv-History, QSA-KV der Extra-Ordinale) oder in der Output-Selektion — NICHT in den Adapter-Gewichten oder Hooks.
+
+Logisch wichtig: ohne Adapterwaende muesste der Output base-modell-korrekt sein ('42'). Dass er garbage ist, heisst: der Loop-Pfad korrumpiert aktiv — die Pass-1-Recompute produziert Werte, die Downstream (Coda/Head) gelesen werden und falsch sind. Selbst endliche Magnituden in den Sonden beweisen nur Finiteness, nicht Korrektheit.
+
+## Wichtige Referenz-Fakten
+
+- Produktions-Referenz: --spec 6 --loop-passes 2 — T=6-Fenster funktionieren in der Referenz! Die T>=3-Korruption ist definitiv Basalt-spezifisch.
+- Checkpoint: core=[16,32), num_passes 4 (Config override 2), coda_lora_layers 8, lora_moe_router true
+- Referenz-Commit nutzt build_loop_schedule (per-pass-slot, wie Basalt portiert)
+- kMoeGate-Hook verdrahtung in Basalts decode-verify ist KORREKT (GEMV → LoRA → top10 wie Referenz)
+
+## Offene kernfragen (priorisiert)
+
+1. Pass-1-State-Initialisierung am Decode-Fensterstart: die Pass-1-GDN-States/QSA-KV muessen vom Prefill kontinuierlich weiterlaufen. Werden sie das? Der Commit schreibt sie forward — aber sind die ersten Decode-Fenster korrekt?
+2. QSA-KV-Doppelschreibung: Pass-1 verarbeitet dieselben Positionen erneut — KV-Append-Semantik der Pass-1-Slots pruefen
+3. Der Decode-Crash (ACCESS_VIOLATION read 0x500000 = null+offset, host-seitig, deterministisch) — ungeloest, kein PDB vorhanden
+4. head-input-sonden (7/103/104) eingebaut aber erstes Ergebnis widerspruechlich — R-mprev-p1 flippte zwischen Laeufen (0.961 gesund → korrupt) — Probe-Timing-Verdaechtigung
+
+## Infrastruktur
+
+- wsoff.on Ablation eingebaut (record.cpp, workspace entry skip)
+- head-input-sonden slots 7/103/104 (record.cpp ende der step-schleife), readout erweitert
+- spec aktuell 2, loopdiag.on aktiv, keine Ablations aktiv

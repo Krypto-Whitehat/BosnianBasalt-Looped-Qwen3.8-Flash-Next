@@ -65,8 +65,8 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                     if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 192 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
                         pb = pb_host;
                     if (pb != nullptr && q == 0) {
-                        const char* names[7] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2"};
-                        for (int s = 0; s < 7; ++s) {
+                        const char* names[8] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2", "R-head-in-t0"};
+                        for (int s = 0; s < 8; ++s) {
                             double acc2 = 0; int64_t bad2 = 0;
                             for (int x = 0; x < 10240; ++x) {
                                 const float xv = pb[(size_t) s * 10240 + (size_t) x];
@@ -134,7 +134,7 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                             }
                             std::fprintf(f, "loopdiag p1qsa-%s: norm %.6g max %.6g bad %lld\n", kvps[z].nm, std::sqrt(accz / 10240.0), (double) mxz, (long long) badz);
                         }
-                                                for (int sl4 = 105; sl4 < 192; ++sl4) {
+                                                for (int sl4 = 103; sl4 < 192; ++sl4) {
                             
                             double acc4 = 0; int64_t bad4 = 0; float mx4 = 0;
                             for (int x = 0; x < 10240; ++x) {
