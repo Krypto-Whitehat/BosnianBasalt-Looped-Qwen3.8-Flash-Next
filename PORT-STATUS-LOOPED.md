@@ -169,3 +169,26 @@ In session_capture (session.cpp:339+):
    Adapter muss ar deaktiviert werden (serve_poll returnt sofort wenn ar_on).
 6. **MTP/DFlash draft tap**: `loop_tap_pass()`-Semantik — draft darf nur bestimmte Passes lesen.
    Ungeprüft ob Verify das respektiert.
+
+
+## MUST-FIX vor Produktionsnutzung (entdeckt in Validierung 02.12.2025)
+
+**Conversation-Cache-Regression:** Custom-Build crasht (0xFFFFFFFF) im Checkpoint-Restore-Pfad
+('conversation cache: restored N tokens (checkpoint)' ist die letzte Logzeile), Release-Binary
+v0.6.0 mit identischer Config+Prompts crasht NICHT. Verdacht: Loop-State-Slots in
+prefill/layout.cpp vs decode session.cpp — Slot-Anzahl/Geometrie mismatch, Checkpoint
+save/restore memcpy ueber Layout-Grenzen. Reproduktion: hard-probe.py Sequenz (4 verschiedene
+Prompts) mit conversation-cache-mib/slots gesetzt; crash nach 2. Request. Validierung lief
+mit deaktiviertem Cache — cache ist orthogonal zur Loop-Numerik, aber fuer Produktion
+zwingend zu fixen. Debug-Ansatz: Slot-Zaehlung beider Layouts diffen, checkpoint copy extents pruefen.
+
+
+## ROOT-CAUSE-FIX (02.12.2025): prefill bytes_needed mirror
+
+Symptom: prefill device buffers for a chunk of 512 tokens do not fit — bei LEERER GPU, jede Chunk-Groesse.
+Ursache: Prefill::bytes_needed() in prefill/layout.cpp ist eine HANDGESPIEGELTE Kopie der carve()-Sequenz.
+Die Loop-Buffer R_anchor/R_mprev waren in carve() aber nicht in bytes_needed — layout_fits kappt die
+Probe-Arena auf das zu kleine bytes_needed, carve laeuft immer ueber, Fit schlaegt bei JEDER Groesse fehl.
+Fix: bytes_needed zaehlt die zwei T*D-Buffer jetzt konditional auf loop_adapter().loaded() mit.
+Lektion: jede carve-Aenderung muss bytes_needed spiegeln.
+Nebenbefund: Produktions-Waechter respawned die Produktion waehrend Messfenstern — Wächter mitparken!

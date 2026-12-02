@@ -1,0 +1,40 @@
+{
+ "label": "looped-T2fix",
+ "tests": [
+  {
+   "test": "inklusion-exklusion",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 500: Internal Server Error"
+  },
+  {
+   "test": "n-queens",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 503: Service Unavailable"
+  },
+  {
+   "test": "zugtreffen",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 500: Internal Server Error"
+  },
+  {
+   "test": "diophant",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 503: Service Unavailable"
+  }
+ ],
+ "score": "0/4",
+ "total_tokens": 0,
+ "total_wall": 0
+}
