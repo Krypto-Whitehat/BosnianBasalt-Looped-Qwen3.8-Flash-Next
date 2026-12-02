@@ -25,9 +25,9 @@
   "reasoning-budget-tokens": 16384,
   "answer-room": "auto",
   "expert-profile": "C:/Users/corov/Desktop/Basalt Edition/learned-gsq-rco.prof",
-  "loop-adapter": "C:/Users/corov/Desktop/strata-win/looped-strata/weights/hf/ckpt_final.safetensors",
   "loop-passes": 2,
-  "kv-resident": 2048
+  "kv-resident": 2048,
+  "loop-adapter": "C:/Users/corov/Desktop/strata-win/looped-strata/weights/hf/ckpt_final.safetensors"
  },
  "server": {
   "host": "127.0.0.1",

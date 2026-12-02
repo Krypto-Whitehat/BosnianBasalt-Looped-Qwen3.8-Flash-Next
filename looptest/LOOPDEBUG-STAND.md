@@ -190,3 +190,45 @@ conv-Historie fuer Fenster-INTERNE Token-Uebergaenge.
 AGENDA: (1) conv-Kernel window-interne historie im Detail vergleichen,
 (2) per-token Sonden fuer token 1+ an cs0/cs1 im naechsten Probezyklus,
 (3) quicktest-Prompt: pp=68 tokens geht durch verify-Fenster.
+
+
+## DURCHBRUCH 2026-06-23 (spaet): Die Explosionskette ist geschlossen
+
+Saubere per-token Sonden (spec=6, hooks ON, mixer ON/OFF egal):
+
+| Token-Zeile | nach cs0 | nach cs1 | nach cs2 | nach cs3 |
+|---|---|---|---|---|
+| token 1 (slots 108-111) | max 6.42 ok | max 6.49 ok | **max 3.3e12 EXPLODIERT** | nonfinite |
+| token 2 (slots 120-123) | max 0.81 ok | max 0.78 ok | **max 1.5e12 EXPLODIERT** | nonfinite |
+| token 0 (p1layer) | ok | ok | ok | explodiert bei cs3 |
+
+**Die Explosion entsteht EXAKT im cs2-Writeback in den Token-Zeilen 1+.** Token 0 korrupt erst eine Schicht spaeter bei cs3 — weil QSA-Attention zeilenuebergreifend mischt (garbage-KV der Zeilen 1+ infiziert token 0). Das erklaert das scheinbare "Migrations-Muster": es war nie Migration des Ursprungs, sondern Artefakt der token-0-Sonden.
+
+### Die Inputs sind alle gesund — der Inject-Pfad ist der Vektor
+
+- y pro token bei cs2: GESUND (max < 0.12)
+- z bei cs2: GESUND (max 0.79)
+- bo bei cs2 (mehrere Token breit, p1bo 2): GESUND (0.0087)
+- bo pre-hook: GESUND
+- **inj2 bei cs2: NONFINITE (bad 656)** — bei cs0/cs1 max 64/45 endlich aber hoch
+
+gr_write ist pro Token unabhaengig gestartet (eine Zeile pro Launch, korrekte Offsets) und kann daher NICHT token-count-abhaengig falsch sein — die korrupten INPUTS (inj2) sind die Ursache.
+
+### Neue Haupthypothese
+
+Der Inject-Akkumulationspfad (hc-read inject_out -> inj/inj2 ping-pong -> gr_write) produziert in den Zeilen 1+ nonfinite Werte. Kandidaten:
+1. fused_gr_read_multi / HcFusedArgs: Zeilenindizierung der inject_out-Schreibweise bei n>2 Tokens
+2. inj/inj2 ping-pong: fehlender Reset oder falsche Zeilenoffsets bei T=6
+3. RMS-Norm im Inject-Pfad mit ~0-Varianz in Zeilen 1+ -> Division durch ~0
+4. Die Injection ist mathematisch divergent wenn die hc-Koeffizienten in Zeilen 1+ falsch gelesen werden
+
+### Separate Anomalie: token 1 am Pass-Eintritt max 6.38 (tokens 2/5 < 1)
+
+Token 1 ist am pass-1-Eintritt (slot 105) bereits 8x gegenueber tokens 2/5 erhoeht. Ursache unbekannt — mprev/anchor/mixer-Zeilen. Moeglicherweise eigenstaendiger Bug oder Kaskadenverstaerker.
+
+### Naechste Schritte (priorisiert)
+
+1. fused_gr.hpp / die gr-Kernel-Innenlogik fuer inject_out bei multi-token auditieren — inj_out + t*HC Zeilenoffsets vs. tatsaechliche Kernel-Schreibweise
+2. inj2-Zeilen pro token sondieren (welche Zeilen zuerst nonfinite)
+3. Die Referenz: wie schreibt strata den inject bei den 2er-Token-Gruppen — wenn dort pro Gruppe frisch akkumuliert wird, Basalt aber fensterweit, ist das der strukturelle Unterschied
+4. spec=3/4/5 testen — exakte token-count-Schwelle der Korruption

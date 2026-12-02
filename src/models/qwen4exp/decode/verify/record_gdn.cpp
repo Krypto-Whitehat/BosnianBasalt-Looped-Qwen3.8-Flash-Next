@@ -167,16 +167,10 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     if (tk_pb >= 0) {
         basalt_loop_probe_pub(tk_pb + 9, qkv, 1024, cs);
     }
-    if (qkv_tok_probe) {
-        for (int tt = 0; tt < 6 && tt < n; ++tt)
-            basalt_loop_probe_pub(128 + tt, qkv + (size_t) tt * C, 1024, cs);
-    }
+
     if (has_qkv_l)
         loopns::loop_lora_add(xm, (int) N, qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, n, cs);
-    if (qkv_tok_probe) {
-        for (int tt = 0; tt < 6 && tt < n; ++tt)
-            basalt_loop_probe_pub(134 + tt, qkv + (size_t) tt * C, 1024, cs);
-    }
+
     stamp(l, 2);
     if (gdnf) {
         DecRecArgs ra;
@@ -235,6 +229,10 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
                  n, cs);
     stamp(l, 4);
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb + 2, gate, 10240, cs);
+    if (loop_on && lctx.pass == 1 && lctx.core_step == 0) {
+        for (int tt = 0; tt < 6 && tt < n; ++tt)
+            basalt_loop_probe_pub(186 + tt, gate + (size_t) tt * HV, 1024, cs);
+    }
     if (tk_pb >= 0) {
         basalt_loop_probe_pub(tk_pb + 5, gate, 1024, cs);
         if (n > 2) basalt_loop_probe_pub(tk_pb + 6, gate + (size_t) 2 * HV, 1024, cs);
@@ -253,6 +251,15 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     gdn_step_norm_multi(state, hb, (int) C, gate, beta, v_.z_, (const float*) wnm->data, EPS, v_.y_, (int) HK,
                         (int) HV, T, nullptr, cs, 0);
     if (gdn_pb >= 0) basalt_loop_probe_pub(gdn_pb + 3, v_.y_, 10240, cs);
+    if (loop_on && lctx.pass == 1 && lctx.core_step == 0) {
+        for (int tt = 0; tt < 6 && tt < n; ++tt)
+            basalt_loop_probe_pub(180 + tt, v_.y_ + (size_t) tt * ZV, 1024, cs);
+    }
+    if (loop_on && lctx.pass == 1 && lctx.core_step >= 1 && lctx.core_step <= 4) {
+        const int base = 128 + (lctx.core_step - 1) * 3;
+        for (int tt = 1; tt < 4 && tt < n; ++tt)
+            basalt_loop_probe_pub(base + tt - 1, v_.y_ + (size_t) tt * ZV, 1024, cs);
+    }
     if (tk_pb >= 0) {
         basalt_loop_probe_pub(tk_pb + 7, v_.y_, 1024, cs);
         if (n > 2) basalt_loop_probe_pub(tk_pb + 8, v_.y_ + (size_t) 2 * ZV, 1024, cs);

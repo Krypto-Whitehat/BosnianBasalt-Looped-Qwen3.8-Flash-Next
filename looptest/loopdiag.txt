@@ -2,28 +2,28 @@ loopdiag verify-window: q=0 T=6 R norm 0 bad 61440
 loopdiag probe anchor-p0: norm 0.692235 bad 0
 loopdiag probe R-mprev-p0: norm 0.923988 bad 0
 loopdiag probe mprevcopy-p0: norm 0.923988 bad 0
-loopdiag probe R-post-workspace: norm 0.696398 bad 0
-loopdiag probe R-post-crosspass: norm 0.720156 bad 0
+loopdiag probe R-post-workspace: norm 0.692258 bad 0
+loopdiag probe R-post-crosspass: norm 0.712225 bad 0
 loopdiag probe R-mprev-p1: norm 0 bad 10240
 loopdiag probe R-mprev-p2: norm 0 bad 0
-loopdiag p1layer 0: norm 0.716306 bad 0
-loopdiag p1bo 0: norm 0.231766 bad 0
-loopdiag p1mix 0: norm 0.689933 bad 0
-loopdiag p1layer 1: norm 0.720253 bad 0
-loopdiag p1bo 1: norm 0.00991406 bad 0
-loopdiag p1mix 1: norm 0.720156 bad 0
-loopdiag p1layer 2: norm 0.723948 bad 0
-loopdiag p1bo 2: norm 0.00858859 bad 0
-loopdiag p1mix 2: norm 0.723635 bad 0
-loopdiag p1layer 3: norm 0.728076 bad 0
-loopdiag p1bo 3: norm 0.0112099 bad 0
-loopdiag p1mix 3: norm 0.727274 bad 0
-loopdiag p1layer 4: norm 8.62187e+10 bad 9276
-loopdiag p1bo 4: norm 1.55868e+11 bad 2319
-loopdiag p1mix 4: norm 0.731144 bad 0
+loopdiag p1layer 0: norm 0.712225 bad 0
+loopdiag p1bo 0: norm 0.232263 bad 0
+loopdiag p1mix 0: norm 0.685795 bad 0
+loopdiag p1layer 1: norm 0.712273 bad 0
+loopdiag p1bo 1: norm 0.00972542 bad 0
+loopdiag p1mix 1: norm 0.712225 bad 0
+loopdiag p1layer 2: norm 0.712535 bad 0
+loopdiag p1bo 2: norm 0.00865106 bad 0
+loopdiag p1mix 2: norm 0.712273 bad 0
+loopdiag p1layer 3: norm 1.03217e+11 bad 8696
+loopdiag p1bo 3: norm 1.64832e+11 bad 2174
+loopdiag p1mix 3: norm 0.712535 bad 0
+loopdiag p1layer 4: norm 0 bad 10240
+loopdiag p1bo 4: norm 0 bad 2560
+loopdiag p1mix 4: norm 1.03217e+11 bad 8696
 loopdiag p1layer 5: norm 0 bad 10240
 loopdiag p1bo 5: norm 0 bad 2560
-loopdiag p1mix 5: norm 8.61357e+10 bad 9276
+loopdiag p1mix 5: norm 0 bad 10240
 loopdiag p1layer 6: norm 0 bad 10240
 loopdiag p1bo 6: norm 0 bad 2560
 loopdiag p1mix 6: norm 0 bad 10240
@@ -55,25 +55,25 @@ loopdiag p1layer 15: norm 0 bad 10240
 loopdiag p1bo 15: norm 0 bad 2560
 loopdiag p1mix 15: norm 0 bad 10240
 loopdiag p1gdn-state cs0: norm 0 max 0 bad 0
-loopdiag p1gdn-hb cs0: norm 0.054951 max 0.948714 bad 0
-loopdiag p1gdn-gate cs0: norm 0.711384 max 25.1157 bad 0
-loopdiag p1gdn-y cs0: norm 0.0125632 max 0.314772 bad 0
+loopdiag p1gdn-hb cs0: norm 0.0549534 max 0.947714 bad 0
+loopdiag p1gdn-gate cs0: norm 0.70753 max 25.0669 bad 0
+loopdiag p1gdn-y cs0: norm 0.0125348 max 0.317004 bad 0
 loopdiag p1gdn-state cs1: norm 0 max 0 bad 0
-loopdiag p1gdn-hb cs1: norm 0.0562312 max 0.842722 bad 0
-loopdiag p1gdn-gate cs1: norm 0.620869 max 11.7409 bad 0
-loopdiag p1gdn-y cs1: norm 0.0189673 max 0.532191 bad 0
+loopdiag p1gdn-hb cs1: norm 0.0562298 max 0.843368 bad 0
+loopdiag p1gdn-gate cs1: norm 0.60785 max 9.2211 bad 0
+loopdiag p1gdn-y cs1: norm 0.0188081 max 0.537999 bad 0
 loopdiag p1gdn-state cs2: norm 0 max 0 bad 0
-loopdiag p1gdn-hb cs2: norm 0.0558638 max 0.967337 bad 0
-loopdiag p1gdn-gate cs2: norm 0.570139 max 6.89971 bad 0
-loopdiag p1gdn-y cs2: norm 0.0243076 max 0.590904 bad 0
+loopdiag p1gdn-hb cs2: norm 0.0558665 max 0.967646 bad 0
+loopdiag p1gdn-gate cs2: norm 0.557188 max 5.64152 bad 96
+loopdiag p1gdn-y cs2: norm 0.0245437 max 0.683255 bad 0
 loopdiag p1gdn-state cs3: norm 0 max 0 bad 0
 loopdiag p1gdn-hb cs3: norm 0 max 0 bad 0
 loopdiag p1gdn-gate cs3: norm 0 max 0 bad 0
 loopdiag p1gdn-y cs3: norm 0 max 0 bad 0
 loopdiag p1gdn-state cs4: norm 0 max 0 bad 0
-loopdiag p1gdn-hb cs4: norm 0.0559176 max 0.926101 bad 0
-loopdiag p1gdn-gate cs4: norm 0.562316 max 6.2275 bad 48
-loopdiag p1gdn-y cs4: norm 0.112655 max 10.4622 bad 0
+loopdiag p1gdn-hb cs4: norm 0 max 0 bad 10240
+loopdiag p1gdn-gate cs4: norm 0.544964 max 0.999835 bad 288
+loopdiag p1gdn-y cs4: norm 0 max 0 bad 10240
 loopdiag p1gdn-state cs5: norm 0 max 0 bad 0
 loopdiag p1gdn-hb cs5: norm 0 max 0 bad 10240
 loopdiag p1gdn-gate cs5: norm 0.544964 max 0.999835 bad 288
@@ -88,39 +88,103 @@ loopdiag p1gdn-gate cs7: norm 0 max 0 bad 0
 loopdiag p1gdn-y cs7: norm 0 max 0 bad 0
 loopdiag p1winstart-state: norm 0 max 0 bad 0
 loopdiag p0winstart-state: norm 0 max 0 bad 0
-loopdiag p1qsa-kcur-proj: norm 1.15748 max 10.6859 bad 0
-loopdiag p1qsa-kcur-hook: norm 1.15749 max 10.6859 bad 0
-loopdiag p1qsa-vcur-proj: norm 1.32682 max 22.8223 bad 0
-loopdiag p1qsa-vcur-hook: norm 1.32683 max 22.8301 bad 0
-loopdiag p1qsa-xm-input: norm 0.332796 max 18.4225 bad 0
-loopdiag aux-slot 105: norm 0.131468 max 6.37916 bad 0
-loopdiag aux-slot 106: norm 0.0368827 max 0.82824 bad 0
-loopdiag aux-slot 107: norm 0.0491212 max 0.41218 bad 0
-loopdiag aux-slot 108: norm 0.143154 max 6.25551 bad 0
-loopdiag aux-slot 109: norm 0.143817 max 6.2822 bad 0
-loopdiag aux-slot 110: norm 0.144801 max 6.24633 bad 0
-loopdiag aux-slot 111: norm 0.145609 max 6.28362 bad 0
-loopdiag aux-slot 112: norm 1.55153 max 61.2192 bad 0
-loopdiag aux-slot 113: norm 1.46943 max 60.0105 bad 0
-loopdiag aux-slot 114: norm 1.44643 max 59.0095 bad 0
-loopdiag aux-slot 115: norm 1.44292 max 57.531 bad 0
-loopdiag aux-slot 116: norm 0.476416 max 16.8745 bad 0
-loopdiag aux-slot 117: norm 0.505204 max 7.21854 bad 0
-loopdiag aux-slot 118: norm 0.504652 max 19.5818 bad 0
-loopdiag aux-slot 119: norm 0.332796 max 18.4225 bad 0
-loopdiag aux-slot 120: norm 0.0417452 max 0.833492 bad 0
-loopdiag aux-slot 121: norm 0.0453157 max 0.83208 bad 0
-loopdiag aux-slot 122: norm 0.0477618 max 0.918945 bad 0
-loopdiag aux-slot 123: norm 0.048352 max 0.850932 bad 0
-loopdiag aux-slot 124: norm 0.0490135 max 0.393011 bad 0
-loopdiag aux-slot 125: norm 0.0501161 max 0.388101 bad 0
-loopdiag aux-slot 126: norm 0.0516889 max 0.411286 bad 0
-loopdiag aux-slot 127: norm 5.99552e+10 max 7.84015e+11 bad 7472
-loopdiag tk-slot 8: norm 0.335213 max 2.87945 bad 0
-loopdiag tk-slot 9: norm 0.334882 max 2.79846 bad 0
-loopdiag tk-slot 10: norm 0.335507 max 2.76973 bad 0
-loopdiag tk-slot 11: norm 0.342808 max 2.47764 bad 0
-loopdiag tk-slot 12: norm 5.48406e+10 max 6.41614e+11 bad 2319
+loopdiag p1qsa-kcur-proj: norm 1.09737 max 10.6859 bad 2560
+loopdiag p1qsa-kcur-hook: norm 1.09737 max 10.6859 bad 2560
+loopdiag p1qsa-vcur-proj: norm 1.23417 max 12.9137 bad 2560
+loopdiag p1qsa-vcur-hook: norm 1.23418 max 12.9177 bad 2560
+loopdiag p1qsa-xm-input: norm 0.131965 max 10.4683 bad 7680
+loopdiag aux-slot 105: norm 0.131427 max 6.43382 bad 0
+loopdiag aux-slot 106: norm 0.0362086 max 0.819238 bad 0
+loopdiag aux-slot 107: norm 0.048814 max 0.413529 bad 0
+loopdiag aux-slot 108: norm 0.131425 max 6.41741 bad 0
+loopdiag aux-slot 109: norm 0.132313 max 6.48971 bad 0
+loopdiag aux-slot 110: norm 1.22747e+11 max 3.31164e+12 bad 7560
+loopdiag aux-slot 111: norm 0 max 0 bad 10240
+loopdiag aux-slot 112: norm 1.5804 max 64.6371 bad 0
+loopdiag aux-slot 113: norm 1.56107 max 64.8866 bad 0
+loopdiag aux-slot 114: norm 1.17566 max 45.0732 bad 656
+loopdiag aux-slot 115: norm 0.352802 max 15.1578 bad 1640
+loopdiag aux-slot 116: norm 0.476836 max 16.9641 bad 0
+loopdiag aux-slot 117: norm 0.489977 max 7.23004 bad 0
+loopdiag aux-slot 118: norm 0.509204 max 21.4003 bad 0
+loopdiag aux-slot 119: norm 0.131965 max 10.4683 bad 7680
+loopdiag aux-slot 120: norm 0.0358085 max 0.813932 bad 0
+loopdiag aux-slot 121: norm 0.0376392 max 0.782422 bad 0
+loopdiag aux-slot 122: norm 1.11394e+11 max 1.51198e+12 bad 6212
+loopdiag aux-slot 123: norm 0 max 0 bad 10240
+loopdiag aux-slot 124: norm 0.0483008 max 0.394817 bad 0
+loopdiag aux-slot 125: norm 6.89252e+10 max 1.14322e+12 bad 4824
+loopdiag aux-slot 126: norm 0 max 0 bad 10240
+loopdiag aux-slot 127: norm 0 max 0 bad 10240
+loopdiag aux-slot 128: norm 0.00618305 max 0.373361 bad 0
+loopdiag aux-slot 129: norm 0.00610906 max 0.23569 bad 0
+loopdiag aux-slot 130: norm 0.00623069 max 0.277893 bad 0
+loopdiag aux-slot 131: norm 0.00314409 max 0.122303 bad 0
+loopdiag aux-slot 132: norm 0.00289534 max 0.0923643 bad 0
+loopdiag aux-slot 133: norm 0.00275104 max 0.0747967 bad 0
+loopdiag aux-slot 134: norm 0 max 0 bad 0
+loopdiag aux-slot 135: norm 0 max 0 bad 0
+loopdiag aux-slot 136: norm 0 max 0 bad 0
+loopdiag aux-slot 137: norm 0 max 0 bad 1024
+loopdiag aux-slot 138: norm 0 max 0 bad 1024
+loopdiag aux-slot 139: norm 0 max 0 bad 1024
+loopdiag aux-slot 140: norm 0.0814354 max 0.794125 bad 0
+loopdiag aux-slot 141: norm 0.00541109 max 0.106644 bad 0
+loopdiag aux-slot 142: norm 0 max 0 bad 0
+loopdiag aux-slot 143: norm 0 max 0 bad 0
+loopdiag aux-slot 144: norm 0 max 0 bad 0
+loopdiag aux-slot 145: norm 0 max 0 bad 0
+loopdiag aux-slot 146: norm 0 max 0 bad 0
+loopdiag aux-slot 147: norm 0 max 0 bad 0
+loopdiag aux-slot 148: norm 0.330028 max 5.76157 bad 0
+loopdiag aux-slot 149: norm 0.242735 max 5.21555 bad 0
+loopdiag aux-slot 150: norm 0.338219 max 5.16112 bad 0
+loopdiag aux-slot 151: norm 0.278232 max 5.16112 bad 0
+loopdiag aux-slot 152: norm 0.315705 max 7.0701 bad 192
+loopdiag aux-slot 153: norm 0.174479 max 3.65698 bad 96
+loopdiag aux-slot 154: norm 0 max 0 bad 0
+loopdiag aux-slot 155: norm 0 max 0 bad 0
+loopdiag aux-slot 156: norm 0 max 0 bad 960
+loopdiag aux-slot 157: norm 0 max 0 bad 992
+loopdiag aux-slot 158: norm 0 max 0 bad 960
+loopdiag aux-slot 159: norm 0 max 0 bad 992
+loopdiag aux-slot 160: norm 0 max 0 bad 960
+loopdiag aux-slot 161: norm 0 max 0 bad 992
+loopdiag aux-slot 162: norm 0 max 0 bad 0
+loopdiag aux-slot 163: norm 0 max 0 bad 0
+loopdiag aux-slot 164: norm 0.330111 max 5.76122 bad 0
+loopdiag aux-slot 165: norm 0.338418 max 5.18682 bad 0
+loopdiag aux-slot 166: norm 0.315953 max 7.05663 bad 192
+loopdiag aux-slot 167: norm 0 max 0 bad 0
+loopdiag aux-slot 168: norm 0 max 0 bad 960
+loopdiag aux-slot 169: norm 0 max 0 bad 960
+loopdiag aux-slot 170: norm 0 max 0 bad 960
+loopdiag aux-slot 171: norm 0 max 0 bad 0
+loopdiag aux-slot 172: norm 0.0322346 max 0.916434 bad 0
+loopdiag aux-slot 173: norm 0.062344 max 0.981124 bad 0
+loopdiag aux-slot 174: norm 0.0386846 max 1.28132 bad 0
+loopdiag aux-slot 175: norm 0 max 0 bad 0
+loopdiag aux-slot 176: norm 0 max 0 bad 1024
+loopdiag aux-slot 177: norm 0 max 0 bad 1024
+loopdiag aux-slot 178: norm 0 max 0 bad 1024
+loopdiag aux-slot 179: norm 0 max 0 bad 0
+loopdiag aux-slot 180: norm 0.000659816 max 0.0264031 bad 0
+loopdiag aux-slot 181: norm 0.00899573 max 0.277187 bad 0
+loopdiag aux-slot 182: norm 0.00796421 max 0.19258 bad 0
+loopdiag aux-slot 183: norm 0.00839855 max 0.173805 bad 0
+loopdiag aux-slot 184: norm 0.0083802 max 0.181185 bad 0
+loopdiag aux-slot 185: norm 0.0112059 max 0.249367 bad 0
+loopdiag aux-slot 186: norm 0.456481 max 25.0669 bad 0
+loopdiag aux-slot 187: norm 0.379205 max 23.4153 bad 0
+loopdiag aux-slot 188: norm 0.26594 max 10.8842 bad 0
+loopdiag aux-slot 189: norm 0.224567 max 10.8842 bad 0
+loopdiag aux-slot 190: norm 0.163812 max 10.1557 bad 0
+loopdiag aux-slot 191: norm 0.138571 max 10.1557 bad 0
+loopdiag tk-slot 8: norm 0.334059 max 2.90163 bad 0
+loopdiag tk-slot 9: norm 0.332864 max 2.87114 bad 0
+loopdiag tk-slot 10: norm 0.332973 max 2.88961 bad 0
+loopdiag tk-slot 11: norm 1.22283e+11 max 1.28488e+12 bad 2174
+loopdiag tk-slot 12: norm 0 max 0 bad 2560
 loopdiag tk-slot 13: norm 0 max 0 bad 2560
 loopdiag tk-slot 14: norm 0 max 0 bad 2560
 loopdiag tk-slot 15: norm 0 max 0 bad 2560
@@ -132,11 +196,11 @@ loopdiag tk-slot 20: norm 0 max 0 bad 2560
 loopdiag tk-slot 21: norm 0 max 0 bad 2560
 loopdiag tk-slot 22: norm 0 max 0 bad 2560
 loopdiag tk-slot 23: norm 0 max 0 bad 2560
-loopdiag tk-slot 24: norm 0.231766 max 2.62304 bad 0
-loopdiag tk-slot 25: norm 0.00991406 max 0.0707543 bad 0
-loopdiag tk-slot 26: norm 0.00858859 max 0.0309044 bad 0
-loopdiag tk-slot 27: norm 0.0112099 max 0.0414967 bad 0
-loopdiag tk-slot 28: norm 1.55868e+11 max 1.8236e+12 bad 2319
+loopdiag tk-slot 24: norm 0.232263 max 2.63323 bad 0
+loopdiag tk-slot 25: norm 0.00972542 max 0.0613199 bad 0
+loopdiag tk-slot 26: norm 0.00865106 max 0.0311293 bad 0
+loopdiag tk-slot 27: norm 1.64832e+11 max 1.73197e+12 bad 2174
+loopdiag tk-slot 28: norm 0 max 0 bad 2560
 loopdiag tk-slot 29: norm 0 max 0 bad 2560
 loopdiag tk-slot 30: norm 0 max 0 bad 2560
 loopdiag tk-slot 31: norm 0 max 0 bad 2560
@@ -148,12 +212,12 @@ loopdiag tk-slot 36: norm 0 max 0 bad 2560
 loopdiag tk-slot 37: norm 0 max 0 bad 2560
 loopdiag tk-slot 38: norm 0 max 0 bad 2560
 loopdiag tk-slot 39: norm 0 max 0 bad 2560
-loopdiag tk-slot 40: norm 0.240536 max 2.12616 bad 0
-loopdiag tk-slot 41: norm 0.33606 max 2.82604 bad 0
-loopdiag tk-slot 42: norm 0.33541 max 2.75249 bad 0
-loopdiag tk-slot 43: norm 0.336257 max 2.75185 bad 0
-loopdiag tk-slot 44: norm 0.34335 max 2.44042 bad 0
-loopdiag tk-slot 45: norm 5.47889e+10 max 6.31984e+11 bad 2319
+loopdiag tk-slot 40: norm 0.239829 max 2.1531 bad 0
+loopdiag tk-slot 41: norm 0.334059 max 2.90163 bad 0
+loopdiag tk-slot 42: norm 0.332864 max 2.87114 bad 0
+loopdiag tk-slot 43: norm 0.332973 max 2.88961 bad 0
+loopdiag tk-slot 44: norm 1.22283e+11 max 1.28488e+12 bad 2174
+loopdiag tk-slot 45: norm 0 max 0 bad 2560
 loopdiag tk-slot 46: norm 0 max 0 bad 2560
 loopdiag tk-slot 47: norm 0 max 0 bad 2560
 loopdiag tk-slot 48: norm 0 max 0 bad 2560
@@ -164,27 +228,29 @@ loopdiag tk-slot 52: norm 0 max 0 bad 2560
 loopdiag tk-slot 53: norm 0 max 0 bad 2560
 loopdiag tk-slot 54: norm 0 max 0 bad 2560
 loopdiag tk-slot 55: norm 0 max 0 bad 2560
-loopdiag tk-slot 56: norm 1.33253 max 6.16365 bad 0
-loopdiag tk-slot 57: norm 1.44616 max 6.33899 bad 0
-loopdiag tk-slot 58: norm 1.00019 max 22.8301 bad 0
-loopdiag tk-slot 59: norm 0.347433 max 3.4894 bad 0
+loopdiag tk-slot 56: norm 1.33356 max 6.1435 bad 0
+loopdiag tk-slot 57: norm 0.652909 max 6.2961 bad 2048
+loopdiag tk-slot 58: norm 0.364176 max 12.9177 bad 2048
+loopdiag tk-slot 59: norm 0.355855 max 3.61281 bad 0
 loopdiag tk-slot 60: norm 1.06659 max 6.15541 bad 0
-loopdiag tk-slot 61: norm 1.12654 max 6.17899 bad 0
-loopdiag router-slot 56: norm 1.33323 max 6.16365 bad 0
-loopdiag router-slot 57: norm 1.44706 max 6.33899 bad 0
-loopdiag router-slot 58: norm 0.949479 max 22.8301 bad 0
-loopdiag router-slot 59: norm 0.34932 max 3.4894 bad 0
-loopdiag router-slot 60: norm 1.11629 max 6.15541 bad 0
-loopdiag router-slot 61: norm 1.18732 max 6.17899 bad 0
+loopdiag tk-slot 61: norm 1.12679 max 6.17899 bad 0
+loopdiag router-slot 56: norm 1.33417 max 6.1435 bad 0
+loopdiag router-slot 57: norm 0.596022 max 6.2961 bad 2560
+loopdiag router-slot 58: norm 0.332445 max 12.9177 bad 2560
+loopdiag router-slot 59: norm 0.357583 max 3.61281 bad 0
+loopdiag router-slot 60: norm 1.11628 max 6.15541 bad 0
+loopdiag router-slot 61: norm 1.18752 max 6.17899 bad 0
 loopdiag router-slot 62: norm 0.975439 max 23.4084 bad 0
 loopdiag router-slot 63: norm 0.358093 max 3.6175 bad 0
-loopdiag verify-window: q=6 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=12 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=18 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=24 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=30 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=36 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=42 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=48 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=54 T=6 R norm 0 bad 61440
-loopdiag verify-window: q=60 T=3 R norm 0 bad 30720
+loopdiag qkv-slot 128: norm 0.0195525 max 0.373361 bad 0
+loopdiag qkv-slot 129: norm 0.0193185 max 0.23569 bad 0
+loopdiag qkv-slot 130: norm 0.0197032 max 0.277893 bad 0
+loopdiag qkv-slot 131: norm 0.00994249 max 0.122303 bad 0
+loopdiag qkv-slot 132: norm 0.00915587 max 0.0923643 bad 0
+loopdiag qkv-slot 133: norm 0.00869957 max 0.0747967 bad 0
+loopdiag qkv-slot 134: norm 0 max 0 bad 0
+loopdiag qkv-slot 135: norm 0 max 0 bad 0
+loopdiag qkv-slot 136: norm 0 max 0 bad 0
+loopdiag qkv-slot 137: norm 0 max 0 bad 1024
+loopdiag qkv-slot 138: norm 0 max 0 bad 1024
+loopdiag qkv-slot 139: norm 0 max 0 bad 1024
