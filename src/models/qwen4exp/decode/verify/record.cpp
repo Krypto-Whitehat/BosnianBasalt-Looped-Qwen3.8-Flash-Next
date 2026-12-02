@@ -100,8 +100,10 @@ bool Verifier::WindowRecorder::run() {
         }
     }
     set_ctx(0);
+    step_idx = 0;
     if (!pre(layer_of(0))) return false;
     for (int64_t s = 0; s < n_steps; ++s) {
+        step_idx = s;
         if (!post(layer_of(s))) return false;
         if (loop_on && s == n_steps - 1) {
             loop_probe(7, v_.R_, hcn, cs);   // head-input token 0
@@ -183,6 +185,7 @@ bool Verifier::WindowRecorder::run() {
                     loop_probe(107, v_.R_ + 5 * hcn, hcn, cs);   // token 5 am pass-1-eintritt
                 }
             }
+            step_idx = s + 1;
             if (!pre(layer_of(s + 1))) return false;
         }
     }

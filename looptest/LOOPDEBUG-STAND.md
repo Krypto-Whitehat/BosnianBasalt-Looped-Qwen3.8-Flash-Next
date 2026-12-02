@@ -319,3 +319,50 @@ Logisch wichtig: ohne Adapterwaende muesste der Output base-modell-korrekt sein 
 - wsoff.on Ablation eingebaut (record.cpp, workspace entry skip)
 - head-input-sonden slots 7/103/104 (record.cpp ende der step-schleife), readout erweitert
 - spec aktuell 2, loopdiag.on aktiv, keine Ablations aktiv
+
+---
+
+## 2024-12-02 Sitzung 3 — DER RING-BUG (Hauptbefund)
+
+### Befund
+
+**Der Expert-Plan-Ring in `post()` war physikalisch layer-indexiert, muss aber schedule-schritt-indexiert sein.**
+
+- Basalt: `ring = l - lb_ + 1` (record_moe.cpp) — Pass-1-Layer teilen den Ring mit Pass-0
+- Referenz: `ring = sidx * G + grp + 1` (verify.cpp:2903) — pro Schedule-Schritt
+- Host (serve_poll) publiziert den Plan pro Schritt mit `want = k+1` — loop-aware korrekt
+- Folge: in Pass 1 war das Plan-Wait (flagA/flagB/m_flag) sofort erfüllt (Ring in Pass 0 bereits publiziert),
+  die GPU las den Expert-Plan **ohne Synchronisation** — stale/inkonsistente Expert-Zuordnung für alle Pass-1-FFN
+- Erklärt: Garbage bei spec 0/1/2/6, acc=100% (kohärente Korruption), Migration der Sonden-Korruption
+  (Timing-Race zwischen Host-Publish und GPU-Read), bit-identische Reproduktion (stabiles Timing)
+
+### Fix (implementiert)
+
+1. `record.hpp`: `step_idx` Member im WindowRecorder
+2. `record.cpp`: step_idx vor jedem pre/post gesetzt
+3. `record_moe.cpp`: `ring = step_idx + 1`
+
+Non-loop unverändert: dort ist step = layer - lb, also ring identisch.
+
+### Weitere geprüfte/entlastete Punkte dieser Sitzung
+
+- `doorbell_publish_res` inkrementiert seq atomar — per Schritt korrekt
+- serve_poll ist loop-aware (`steps = loop_plan.size()`, layer aus plan)
+- lazy commit / gs_ring / dm-Pfad: alle benötigen dm (device-plan tail), der bei Loop AUS ist — entfallen
+- QSA-Slots: `lctx.qsa_slot` korrekt verwendet (record_qsa.cpp:46)
+- GDN-Slots: Ordinale korrekt (GDNDBG log: pass-1 slots 36-47, alloc 48, ord0 0)
+- prefill: eager writeback — kein pending-Problem, pass-entry ops korrekt entfused
+- adapter loop_adapter.cu: per diff identisch mit Referenz (nur Ablation/namespace)
+- Checkpoint: num_passes=4 trainiert, max 8, inferenz mit 2 — Referenz läuft so korrekt
+- dflash bridges: in keiner Engine im Inferenzpfad implementiert — training-only
+
+### Offene Nebenbefunde (nicht produktionsrelevant, da serve immer Verify-Windows nutzt)
+
+- session_token (uncaptured): keine materialize/pending-Logik an Pass-Grenzen — defekt, aber ungenutzt im serve-Pfad
+- session_capture_token: kein loop-schedule — ebenfalls ungenutzt im serve-Pfad
+
+### Nach dem Fix zu prüfen
+
+1. spec=2 quicktest: Output '42'?
+2. spec=6 (Referenz-Produktionsconfig)
+3. Sonden-Verhalten: sollte keine Migration/Korruption mehr zeigen
