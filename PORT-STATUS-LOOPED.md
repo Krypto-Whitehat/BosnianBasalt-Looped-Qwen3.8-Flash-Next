@@ -115,3 +115,57 @@ In session_capture (session.cpp:339+):
 4. gr.n = n_steps; session_replay/session_loop iterieren steps statt layers
 5. ACHTUNG split-mode arrays (preA/preB/preP) gleiche umindizierung
 6. GROSSTES RISIKO unveraendert: expert-pool/doorbell-logik in session_loop muss pro step physikalischen layer bedienen; die pool-pipeline ist auf layer-fortschritt optimiert — core-revisits bedeuten selbe expert-ids erneut. prefetch/miss-semantik pruefen!
+
+
+---
+
+## Update — Verify-Engine-Integration (Decode-Produktionspfad), Stand dieser Session
+
+### Implementiert (uncommitted/committed auf feat/looped-adapter-port)
+
+1. **record.cpp — Schedule-Treiber**: `WindowRecorder::run()` iteriert jetzt den Loop-Schedule
+   (`build_loop_schedule(n_layers, qsa_interval, lb_, le_)`) statt linearer Layer. Pro Step:
+   `loop_step_context()` gesetzt (pass/core_step/layer/gdn_slot/qsa_slot), Snapshot-Kopies
+   (save_anchor_after/save_mprev_after/save_anchor_before als cudaMemcpyAsync D2D auf `loop_anchor_`/`loop_mprev_`),
+   Mixer-Ops (`loop_workspace_entry`/`loop_cross_pass_mixer` auf `R_` [T,HC*N] contiguous) stream-geordnet
+   vor dem nächsten pre(). Ohne Adapter: identischer linearer Pfad.
+
+2. **record_gdn.cpp — vollständige GDN-Hooks**: State-Slot-Indirektion (`gi_state` aus ctx.gdn_slot,
+   Scratch bleibt physikalisch), Fusion-Guards (`gs_split`/`gdnf` aus bei has_gdn_l → unfused Tail-Pfad),
+   Hooks: kGdnQkv nach qkv-Proj, kGdnA/kGdnB mit Materialisierung über `bf16_gemv_fp32_mmvf_multi` in
+   `loop_ab_a_`/`loop_ab_b_` [T,HV] + `loop_gdn_ab_epilogue` statt fused `gdn_ab_multi`, kGdnZ nach z-Proj,
+   kGdnOut auf bo_ nach Out-Proj. Auch batch_rec seg-Indizes auf Slot umgestellt.
+
+3. **record_qsa.cpp — vollständige QSA-Hooks**: qi aus ctx.qsa_slot (KV-Cache-State pro Pass!),
+   `qsaf_wide`/`qhalf` bei has_qsa_l deaktiviert (erzwingt Single-Stream-Pfad, korrekt-per-Konstruktion),
+   Hooks: kQsaK/kQsaV nach den k/v-Projektionen (beide Pfade), kQsaQ nach qfull-Proj, kQsaO auf bo_.
+
+4. **record_layer.cpp — Router + Fusion-Guards**: kMoeGate-Hook auf logits_ vor top10 (Fallback-Pfad),
+   fused-hc-router aus bei has_gate_l, mid-chain aus bei Mixer-Hooks, sh_read-Fusion aus bei has_sh_l.
+
+5. **execution.cpp — Serve-Mapping**: `loop_plan_`-Member am Window-Start aufgebaut,
+   `serve_poll` mappt k→plan[k].layer, steps = plan-Größe. Doorbell-Ordinalien konsistent
+   (Graph ringt pro Step einmal — Aufzeichnung und Host iterieren denselben Schedule).
+
+6. **Puffer**: loop_anchor_/loop_mprev_ [T,HC*N] + loop_ab_a_/loop_ab_b_ [T,HV] im Device-Arena-Carve
+   (lifecycle.cpp, dieselbe Lambda für Sizing+Carve).
+
+### Bekannte Lücken (priorisiert)
+
+1. **Shared-Expert gate/up/down-Hooks in verify**: `shared_expert_multi`/`_rows` sind monolithisch
+   (swiglu+down konsumiert gate/up in derselben Aufrufkette). Benötigt: Dekomposition in separate
+   Projektions-Calls (native_mmvq direkt mit wsg/wsu) + swiglu/down-Primitive. Strata-Referenz:
+   shared_expert.cu Diff. SH-Read-Fusion ist bereits deaktiviert bei Hooks — der Fallback läuft,
+   aber OHNE die Deltas (numerisch unvollständig!).
+2. **Prefill-Execution**: ohne sie sind Pass-States beim Decode leer — End-to-end nicht funktional.
+   Die chunked-prefill Integration steht noch aus (siehe ursprüngliches Design unten).
+3. **pending/cvec-Semantik** in pre() (`l > 0 && !cvec().covers(l-1)`) ist physikalisch-layer-keyed;
+   für pass≥1-Revisits prüfen (schedule-linear wäre step>0). Vermutlich harmlos da deferral-logik
+   stream-sequentiell, aber ungeprüft.
+4. **d.layers-Counter in expert_dispatch** (++d.layers linear pro Window-Layer): bei Loop-Revisits
+   korrupt, falls die Residency/Usage-Tabellen darüber indizieren statt über das explizite l.
+   Muss auf explizites l umgestellt werden — RISIKO für falsche Expert-Residency beim Loop!
+5. **AR-Pfad** (`ar_on()` — device-side layer planning) ist unvereinbar mit Loop: bei geladenem
+   Adapter muss ar deaktiviert werden (serve_poll returnt sofort wenn ar_on).
+6. **MTP/DFlash draft tap**: `loop_tap_pass()`-Semantik — draft darf nur bestimmte Passes lesen.
+   Ungeprüft ob Verify das respektiert.

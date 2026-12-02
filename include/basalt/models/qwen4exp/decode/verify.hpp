@@ -22,6 +22,7 @@
 #pragma once
 
 #include <functional>
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include <cstdio>
 
 #include "basalt/core/expert_source.hpp"
@@ -634,6 +635,14 @@ private:
     void* arena_ = nullptr;
     int32_t *tok_ = nullptr, *step_ = nullptr, *pos_ = nullptr, *commit_ = nullptr;
     float *ple_ = nullptr, *emb_ = nullptr, *R_ = nullptr, *mixed_ = nullptr, *bo_ = nullptr;
+    // ---- looped-core adapter workspace: the pass-boundary snapshots the mixer chain reads.
+    // [T, HC*N] each, carved in the same device arena; unused unless the adapter is loaded.
+    float* loop_anchor_ = nullptr;
+    float* loop_mprev_ = nullptr;
+    float* loop_ab_a_ = nullptr;   // [T, HV] raw alpha projection rows when the a/b LoRA hooks run
+    float* loop_ab_b_ = nullptr;
+    // the window's looped-core schedule, rebuilt at every window start; empty when the adapter is absent
+    std::vector<basalt::models::qwen4exp::loopns::LoopStep> loop_plan_;
     float *inj_ = nullptr, *inj2_ = nullptr, *lo_ = nullptr, *rs_ = nullptr, *xn_ = nullptr;
     uint8_t* xq_ = nullptr;                                   // T columns of q8_1
     uint8_t* sh_xq_ = nullptr;                                // T columns of q8_1 for shared expert branch

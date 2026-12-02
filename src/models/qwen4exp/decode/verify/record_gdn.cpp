@@ -5,8 +5,11 @@
 #include "basalt/kernels/gdn_window.hpp"
 #include "basalt/models/qwen4exp/kernels/dense_tc.hpp"
 #include "basalt/kernels/native_mmvq.hpp"
+#include "basalt/kernels/bf16_gemv.hpp"
 #include "basalt/kernels/pdl.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
+
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 
 namespace basalt::core {
 using namespace verify_detail;
@@ -25,15 +28,25 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     if (!native_of(wqkv, v.name("attn_qkv.weight"), err) || !native_of(wg, v.name("attn_gate.weight"), err) ||
         !native_of(wout, v.name("ssm_out.weight"), err))
         return false;
-    const int64_t gi = gdn_idx[(size_t) l];
-    float* state = ss.gdn_state + (size_t) (gi - ss.gdn_ord0) * gdn_floats;
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+    const bool loop_on = lctx.on;
+    const bool has_gdn_l = loop_on && loopns::loop_adapter().has_gdn_lora(lctx.pass, lctx.layer);
+    const bool has_ab_l = loop_on && (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA) ||
+                                      loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB));
+    const bool has_qkv_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv);
+    const bool has_z_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ);
+    const bool has_out_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut);
+    const int64_t gi = gdn_idx[(size_t) l];   // scratch ordinal (physical)
+    const int64_t gi_state = loop_on ? lctx.gdn_slot : gi;   // state ordinal (per pass)
+    float* state = ss.gdn_state + (size_t) (gi_state - ss.gdn_ord0) * gdn_floats;
     float* conv = state + (uint64_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size;
     float* qkv = v_.qkv_L_ + (size_t) gi * MT * C;
     float* hb = v_.h_L_ + (size_t) gi * MT * C;
     float* gate = v_.gate_L_ + (size_t) gi * MT * HV;
     float* beta = v_.beta_L_ + (size_t) gi * MT * HV;
     PdlScope ps(pdl);   // the layer's GDN kernels, after the hc read
-    if (gs_split) {   // CUDA0's key heads in place (dec_gdn_rec's head map); the peer's arrive in the combine
+    if (gs_split && !has_gdn_l) {   // CUDA0's key heads in place (dec_gdn_rec's head map); the peer's arrive in the combine
         const GsLayer& GL = v_.gs_layers_[(size_t) gi];
         const int C0 = (int) (C / HK * v_.gs_nk0_), Z0 = (int) (ZV / HK * v_.gs_nk0_);
         kernels::dense_tc_pair(GL.tq, GL.wqkv0, v_.gs_qkv0_, C0, GL.tz, GL.wz0, v_.gs_z0_, Z0, v_.xq_, (int) N, n, cs);
@@ -54,7 +67,7 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     // a batch window may take the fused recurrence where the qkv and z projections are one pair launch
     const bool pair_ok = kernels::dense_tc_pair_supported(wqkv->native_type, wg->native_type, (int) N) &&
                          ((uintptr_t) wqkv->native_data & 15) == 0 && ((uintptr_t) wg->native_data & 15) == 0;
-    const int gdnf = ((!v_.batch_rec_ || pair_ok) && N == 2560 && n <= kVerifyMaxT) ? dec_gdnf_mode() : 0;
+    const int gdnf = has_gdn_l ? 0 : (((!v_.batch_rec_ || pair_ok) && N == 2560 && n <= kVerifyMaxT) ? dec_gdnf_mode() : 0);
     auto rec = [&](const DecRecArgs& ra) {
         if (v_.batch_rec_) dec_gdn_rec_seg(ra, v_.segb_, (size_t) gi * gdn_floats, n, n, cs);
         else dec_gdn_rec(ra, n, cs);
@@ -124,6 +137,8 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     }
     if (gdnf_fork && gdnf == 3) gdnf_z_side();
     dense_proj(1, wqkv->native_type, wqkv->native_data, v_.xq_, qkv, (int) N, (int) C, n, cs);
+    if (has_qkv_l)
+        loopns::loop_lora_add(xm, (int) N, qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, n, cs);
     stamp(l, 2);
     if (gdnf) {
         DecRecArgs ra;
@@ -154,20 +169,30 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     }
     }
     if (v_.batch_rec_) {   // each row from its segment's conv history, the slots read from the table
-        gdn_conv_l2_seg(v_.segb_, (size_t) gi * gdn_floats + (size_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size,
+        gdn_conv_l2_seg(v_.segb_, (size_t) gi_state * gdn_floats + (size_t) g.ssm_state_size * g.ssm_v_heads * g.ssm_state_size,
                         qkv, (const float*) wc->data, hb, (int) C, (int) (2 * HK), EPS, n, cs);
     } else
     gdn_conv_l2_multi(conv, qkv, (const float*) wc->data, hb, (int) C, (int) (2 * HK), EPS, n, cs, 0);
     stamp(l, 3);
+    if (has_ab_l) {
+        bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wa->data, v_.loop_ab_a_, HV, N, HV, n, cs);
+        bf16_gemv_fp32_mmvf_multi(xm, N, (const uint16_t*) wb->data, v_.loop_ab_b_, HV, N, HV, n, cs);
+        loopns::loop_lora_add(xm, (int) N, v_.loop_ab_a_, (int) HV, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA, n, cs);
+        loopns::loop_lora_add(xm, (int) N, v_.loop_ab_b_, (int) HV, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB, n, cs);
+        loopns::loop_gdn_ab_epilogue(v_.loop_ab_a_, v_.loop_ab_b_, (const float*) wdt->data, (const float*) wsa->data,
+                                     gate, beta, (int) HV, n, cs);
+    } else
     gdn_ab_multi(xm, (const uint16_t*) wa->data, (const uint16_t*) wb->data, (const float*) wdt->data,
                  (const float*) wsa->data, gate, beta, (int) N, (int) HV,
                  n, cs);
     stamp(l, 4);
     dense_proj(2, wg->native_type, wg->native_data, v_.xq_, v_.z_, (int) N, (int) ZV, n, cs);
+    if (has_z_l)
+        loopns::loop_lora_add(xm, (int) N, v_.z_, (int) ZV, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ, n, cs);
     stamp(l, 5);
     // the recurrence from the untouched state over tokens [0, T); outputs only for this group's
     if (v_.batch_rec_) {   // each segment's recurrence from its own slot's state
-        gdn_step_norm_seg(v_.segb_, (size_t) gi * gdn_floats, hb, (int) C, gate, beta, v_.z_, (const float*) wnm->data,
+        gdn_step_norm_seg(v_.segb_, (size_t) gi_state * gdn_floats, hb, (int) C, gate, beta, v_.z_, (const float*) wnm->data,
                           EPS, v_.y_, (int) HK, (int) HV, n, cs);
     } else
     gdn_step_norm_multi(state, hb, (int) C, gate, beta, v_.z_, (const float*) wnm->data, EPS, v_.y_, (int) HK,
@@ -175,6 +200,8 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     stamp(l, 6);
     native_quantize_q8_1(v_.y_, v_.xq_, (int) ZV, n, cs);
     dense_proj(4, wout->native_type, wout->native_data, v_.xq_, v_.bo_, (int) ZV, (int) N, n, cs);
+    if (has_out_l)
+        loopns::loop_lora_add(xm, (int) N, v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut, n, cs);
     gdn_done:;
     return true;
 }

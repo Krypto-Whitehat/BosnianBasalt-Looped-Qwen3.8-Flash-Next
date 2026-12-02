@@ -6,6 +6,7 @@
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/models/qwen4exp/kernels/cvec.hpp"
 #include "basalt/models/qwen4exp/kernels/verify_kernels.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include <string>
 
 namespace basalt::core {
@@ -36,10 +37,50 @@ bool Verifier::WindowRecorder::run() {
     if (!inputs()) return false;
     fuse_head_gr = (v_.le_ == g.n_layers) && (v_.head_ != nullptr && v_.head_->loaded()) &&
                               !cvec().covers(g.n_layers - 1);
-    if (!pre(v_.lb_)) return false;
-    for (int64_t l = v_.lb_; l < v_.le_; ++l) {
-        if (!post(l)) return false;
-        if (l + 1 < v_.le_ && !pre(l + 1)) return false;
+    // ---- the looped-core schedule: with the adapter loaded the window records the core's extra passes
+    // inline, so the captured graph IS the looped execution (the schedule is static for a fixed T).
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const bool loop_on = loopns::loop_adapter().loaded();
+    const std::vector<loopns::LoopStep> plan =
+        loop_on ? loopns::build_loop_schedule(g.n_layers, g.qsa_interval, v_.lb_, v_.le_) : std::vector<loopns::LoopStep>();
+    const int64_t n_steps = loop_on ? (int64_t) plan.size() : (v_.le_ - v_.lb_);
+    auto layer_of = [&](int64_t s) -> int64_t { return loop_on ? plan[(size_t) s].layer : v_.lb_ + s; };
+    auto set_ctx = [&](int64_t s) {
+        if (!loop_on) return;
+        const loopns::LoopStep& stp = plan[(size_t) s];
+        loopns::loop_step_context().on = true;
+        loopns::loop_step_context().pass = stp.pass;
+        loopns::loop_step_context().core_step = stp.core_step;
+        loopns::loop_step_context().layer = stp.layer;
+        loopns::loop_step_context().gdn_slot = stp.gdn_slot;
+        loopns::loop_step_context().qsa_slot = stp.qsa_slot;
+    };
+    const int64_t hcn = (int64_t) g.hc * g.n_embd;
+    set_ctx(0);
+    if (!pre(layer_of(0))) return false;
+    for (int64_t s = 0; s < n_steps; ++s) {
+        if (!post(layer_of(s))) return false;
+        if (loop_on) {
+            // pass-boundary snapshots: the residual after this step, stream-ordered behind its post
+            if (plan[(size_t) s].save_anchor_after)
+                cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
+            if (plan[(size_t) s].save_mprev_after)
+                cudaMemcpyAsync(v_.loop_mprev_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
+        }
+        if (s + 1 < n_steps) {
+            if (loop_on) {
+                const loopns::LoopStep& nx = plan[(size_t) s + 1];
+                set_ctx(s + 1);
+                // the pass-entry tensor ops on R, stream-ordered before the next step's pre
+                if (nx.save_anchor_before)
+                    cudaMemcpyAsync(v_.loop_anchor_, v_.R_, (size_t) T * hcn * 4, cudaMemcpyDeviceToDevice, cs);
+                if (nx.run_workspace_entry)
+                    loopns::loop_workspace_entry(v_.loop_anchor_, v_.loop_mprev_, v_.R_, nx.pass - 1, T, cs);
+                if (nx.run_cross_pass_mixer)
+                    loopns::loop_cross_pass_mixer(v_.R_, v_.loop_mprev_, v_.R_, nx.pass - 1, nx.core_step, T, cs);
+            }
+            if (!pre(layer_of(s + 1))) return false;
+        }
     }
     if (lz_open) cudaStreamWaitEvent(cs, v_.lz_join_, 0);
     if (v_.le_ < g.n_layers) {   // a layer split's earlier stage: hand the residual on, no head

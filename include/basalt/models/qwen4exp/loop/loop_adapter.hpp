@@ -93,6 +93,11 @@ struct LoopAdapter {
     }
 
     /// True if any shared-expert LoRA (gate/up/down) is active on `(pass, layer)`.
+    /// any attention-side (QSA) LoRA at this (pass, layer)
+    bool has_qsa_lora(int pass, int64_t layer) const {
+        return has_lora(pass, layer, LoopTarget::kQsaQ) || has_lora(pass, layer, LoopTarget::kQsaK) ||
+               has_lora(pass, layer, LoopTarget::kQsaV) || has_lora(pass, layer, LoopTarget::kQsaO);
+    }
     bool has_sh_lora(int pass, int64_t layer) const {
         return has_lora(pass, layer, LoopTarget::kShGate) || has_lora(pass, layer, LoopTarget::kShUp) ||
                has_lora(pass, layer, LoopTarget::kShDown);
@@ -107,6 +112,8 @@ struct LoopStepContext {
     int pass = 0;           ///< current pass (0 = prelude/coda/pass-0 core)
     int core_step = -1;     ///< 0-based step inside the core on pass >= 1, else -1
     int64_t layer = -1;     ///< physical layer
+    int64_t gdn_slot = -1;  ///< GDN state ordinal for this step (base ordinal on pass 0)
+    int64_t qsa_slot = -1;  ///< QSA state ordinal for this step
 };
 LoopStepContext& loop_step_context();
 

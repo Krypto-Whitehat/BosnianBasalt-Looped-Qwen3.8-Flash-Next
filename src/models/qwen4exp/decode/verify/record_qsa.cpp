@@ -1,4 +1,5 @@
 #include "common.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "record.hpp"
 #include "expert_plan.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
@@ -26,7 +27,15 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
     const int n = T;
     float* xm = v_.mixed_;
     // ======================= QSA =======================
-    const int64_t qi = qsa_idx[(size_t) l];
+    namespace loopns = basalt::models::qwen4exp::loopns;
+    const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+    const bool loop_on = lctx.on;
+    const bool has_q_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ);
+    const bool has_k_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK);
+    const bool has_v_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV);
+    const bool has_o_l = loop_on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO);
+    const bool has_qsa_l = has_q_l || has_k_l || has_v_l || has_o_l;
+    const int64_t qi = loop_on ? lctx.qsa_slot : qsa_idx[(size_t) l];   // state ordinal (per pass)
     const QsaState& st = ss.qsa_states[qi];
     const WeightRef *wik = need(v, "indexer.k_proj.weight", err), *wq = need(v, "attn_q.weight", err),
                     *wk = need(v, "attn_k.weight", err), *wv = need(v, "attn_v.weight", err),
@@ -85,10 +94,10 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
     };
     // K, V and the indexer key/query each on a branch of their own, beside the query (one row: the
     // multi-row GEMV is the one-row one)
-    const bool qsaf_wide = ((fused_pre && (qb || n == 1)) || fused_q4) && v_.qs_[0] != nullptr;
+    const bool qsaf_wide = ((fused_pre && (qb || n == 1)) || fused_q4) && v_.qs_[0] != nullptr && !has_qsa_l;
     // the query projection's query rows first; its gate rows, which only the merge reads, beside the selection and the
     // attention chunks
-    const bool qhalf = qsaf_wide && !v_.batch_rec_ && N == 2560 &&
+    const bool qhalf = !has_q_l && qsaf_wide && !v_.batch_rec_ && N == 2560 &&
                        qsa_qproj_half_supported(wq->native_type, wq->native_data, (int) N, (int) (NH * 2 * HD));
     // the indexer appends gate the scores, the K/V appends the attention chunks: each on its own branch,
     // joined after the query post, which runs beside them
@@ -103,6 +112,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
             PdlScope pz(pdl, true);
             dense_proj(32, wv->native_type, wv->native_data, v_.xq_, v_.vcur_, (int) N, (int) (NKV * HD),
                        n, v_.qs_[1]);
+            if (has_v_l)
+                loopns::loop_lora_add(xm, (int) N, v_.vcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV, n, v_.qs_[1]);
         }
         cudaEventRecord(v_.qev_[1], v_.qs_[1]);
         {
@@ -125,6 +136,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
             PdlScope pz(pdl, true);
             dense_proj(32, wk->native_type, wk->native_data, v_.xq_, v_.kcur_, (int) N, (int) (NKV * HD),
                        n, v_.qs_[0]);
+            if (has_k_l)
+                loopns::loop_lora_add(xm, (int) N, v_.kcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK, n, v_.qs_[0]);
         }
         cudaStreamWaitEvent(v_.qs_[0], v_.qev_[1], 0);
         {
@@ -141,6 +154,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
                                0, cs);
             else
                 dense_proj(8, wq->native_type, wq->native_data, v_.xq_, v_.qfull_, (int) N, (int) (NH * 2 * HD), n, cs);
+            if (has_q_l)
+                loopns::loop_lora_add(xm, (int) N, v_.qfull_, (int) (NH * 2 * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ, n, cs);
         }
         cudaStreamWaitEvent(cs, v_.qev_[4], 0);
         for (int i = 7; i <= 9; ++i) stamp(l, i);
@@ -166,7 +181,11 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
             bf16_gemv_fp32_mmvf(v_.mixed_ + t * N, (const uint16_t*) wik->data, idx_raw + t * ID, (int) N, (int) ID, cs);
         stamp(l, 7);
         dense_proj(32, wk->native_type, wk->native_data, v_.xq_, v_.kcur_, (int) N, (int) (NKV * HD), n, cs);
+        if (has_k_l)
+            loopns::loop_lora_add(xm, (int) N, v_.kcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK, n, cs);
         dense_proj(32, wv->native_type, wv->native_data, v_.xq_, v_.vcur_, (int) N, (int) (NKV * HD), n, cs);
+        if (has_v_l)
+            loopns::loop_lora_add(xm, (int) N, v_.vcur_, (int) (NKV * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV, n, cs);
     }
     if (fused_pre || fused_q4) {
         kv_post(kv_post_args(), cs);
@@ -212,6 +231,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
         PdlScope pq(pdl2 && fused_pre && qb);   // PDL2: after the K/V post kernel
         dense_proj(8, wq->native_type, wq->native_data, v_.xq_, v_.qfull_, (int) N,
                    (int) (NH * 2 * HD), n, cs);
+        if (has_q_l)
+            loopns::loop_lora_add(xm, (int) N, v_.qfull_, (int) (NH * 2 * HD), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ, n, cs);
         if ((fused_pre || fused_q4) && (qb || fused_q4))
             bf16_gemv_fp32_mmvf_multi(v_.mixed_, N, (const uint16_t*) wiq->data, v_.qidx_,
                                       IQ * ID, N, IQ * ID, n, cs);
@@ -312,6 +333,8 @@ bool Verifier::WindowRecorder::qsa(int64_t l, const LayerView& v, bool read_q8) 
     PdlScope ps(pdl);   // after the gate kernel
     if (!attn_q8) native_quantize_q8_1(v_.attn32_, v_.xq_, (int) (NH * HD), n, cs);
     dense_proj(16, wo->native_type, wo->native_data, v_.xq_, v_.bo_, (int) (NH * HD), (int) N, n, cs);
+    if (has_o_l)
+        loopns::loop_lora_add(xm, (int) N, v_.bo_, (int) N, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO, n, cs);
     return true;
 }
 
