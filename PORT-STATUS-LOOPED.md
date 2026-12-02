@@ -278,3 +278,42 @@ generation-completion. Offen ist NUR die mathematische korrektheit der loop-ausf
 mixer-ops, hook-inputs, state-slots, pass-semantik — alles gegen die strata-referenz
 (aeBF1cfa in looped-strata) zeile fuer zeile abgleichen. Primaerverdacht: workspace-entry/
 cross-pass-mixer argumentbelegung oder pass-1-semantik (duerfen hooks/mixer in pass 1 feuern?).
+
+
+## SESSION 02.12.2025 (spaet) — materialisierungs-fix drin, numerik weiter offen, spur verfeinert
+
+### gefunden + gefixt (commit nach 7a9abda): das deferred writeback
+das hyper-connection-residual in verify nutzt LAZY writeback: der FFN-write liegt nach post() in
+bo/inj2 und wird erst im ERSTEN READ des naechsten layers gefoldet (gr_read_group apply).
+strata-referenz (engine/src/core/verify.cpp ~3139): bei materialize_after-steps wird gr_write
+EXPLIZIT angewendet BEVOR anchor/mprev-copies und mixer R lesen. implementiert in record.cpp
+(finaler layer ausgenommen — der materialisiert bereits in post(), record_moe.cpp:208),
+pending-fold in record_layer.cpp:54-59 jetzt schedule-aware ueber loop_step_context().pending_before.
+ERGEBNIS: numerik weiterhin '!!!!' — materialisierung war notwendig aber nicht hinreichend.
+
+### entscheidende eingrenzung: der erste token ist bereits falsch
+der allererste generierte token kommt aus den PREFILL-logits — er ist bereits '!'. damit ist der
+prefill mindestens so verdaechtig wie verify. pass-0-analyse: in pass 0 feuern keine hooks
+(ausser coda 32-39, by design), keine mixer, slots = stock-ordinale (verifiziert: ordinal-raeume
+von build_loop_schedule base_gdn/base_qsa und verifys gdn_idx/qsa_idx sind IDENTISCH aufgebaut,
+record_inputs.cpp:99-108 vs loop_adapter.cu:1029-1036). die korruption entsteht also in den
+revisit-passes (1/2) — in prefill UND decode.
+
+### verbleibende verdaechtige, gerankt (naechste session, in dieser reihenfolge):
+1. STATE-SLOT-INDEXING inkonsistenz in record_gdn.cpp: zeile 42 nutzt (gi_state - ss.gdn_ord0),
+   zeilen 172/195 nutzen gi_state DIREKT fuer seg-indexing. wenn ord0 != 0 oder die extra-slots
+   (pass>=1) ausserhalb des window-relativen bereichs liegen, lesen die revisits falsche states.
+   zusaetzlich: prefill-seeding der extra-slots muss mit verify-indexing uebereinstimmen —
+   beide seiten auf dieselbe ordinal-basis pruefen. hohe prioritaet: genau dieses fehlerbild
+   (pass 0 sauber, revisits korrupt).
+2. QSA kv-cache slots fuer pass>=1: gleiche frage wie 1, fuer die qsa-seite.
+3. hook-input-strides im einzelnen: y_h ld_pad existiert in strata (ld_y bei grossen chunks),
+   in basalt nicht — vermutlich ok. alle 13 verify-hooks gegen strata core/verify.cpp zeile
+   fuer zeile (2007/2038/2049/2096/2377/2431/2704/2740) — inputs, widths, ld.
+4. gs_eff/gm_eff pass-indexierung: pass-1 semantik verifiziert korrekt.
+5. instrumentierung statt statik: residual-normen je pass-boundary ausgeben (nan-check),
+   first-divergenz lokalisieren. strata-binary als referenz_parallel laufen lassen.
+
+### methodische lehre dieser session
+produktion parken/restore + build + test zyklus kostet ~15 min — testzyklen sind das knappe
+gut. vor dem naechsten test ALLE kandidaten statisch pruefen und in einem batch fixen.
