@@ -17,8 +17,8 @@ float* loop_probe_buf() {
     static float* buf = [] {
         float* b = nullptr;
         if (std::fopen("C:/Users/corov/Desktop/basalt-src/looptest/loopdiag.on", "r") != nullptr) {
-            cudaMalloc(&b, 128 * 10240 * sizeof(float));
-            cudaMemset(b, 0, 128 * 10240 * sizeof(float));
+            cudaMalloc(&b, 192 * 10240 * sizeof(float));
+            cudaMemset(b, 0, 192 * 10240 * sizeof(float));
         }
         return b;
     }();

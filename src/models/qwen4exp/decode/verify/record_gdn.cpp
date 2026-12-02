@@ -162,14 +162,20 @@ bool Verifier::WindowRecorder::gdn(int64_t l, const LayerView& v, bool read_q8, 
     }
     if (gdnf_fork && gdnf == 3) gdnf_z_side();
     dense_proj(1, wqkv->native_type, wqkv->native_data, v_.xq_, qkv, (int) N, (int) C, n, cs);
+    const bool qkv_tok_probe = loop_on && lctx.pass == 1 && lctx.core_step == 0;
     if (tk_pb >= 0) {
         basalt_loop_probe_pub(tk_pb + 9, qkv, 1024, cs);
-        if (n > 2) basalt_loop_probe_pub(8 + lctx.core_step * 2, qkv + (size_t) 2 * C, 1024, cs);
+    }
+    if (qkv_tok_probe) {
+        for (int tt = 0; tt < 6 && tt < n; ++tt)
+            basalt_loop_probe_pub(128 + tt, qkv + (size_t) tt * C, 1024, cs);
     }
     if (has_qkv_l)
         loopns::loop_lora_add(xm, (int) N, qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, n, cs);
-    if (tk_pb >= 0 && n > 2)
-        basalt_loop_probe_pub(16 + lctx.core_step * 2, qkv + (size_t) 2 * C, 1024, cs);
+    if (qkv_tok_probe) {
+        for (int tt = 0; tt < 6 && tt < n; ++tt)
+            basalt_loop_probe_pub(134 + tt, qkv + (size_t) tt * C, 1024, cs);
+    }
     stamp(l, 2);
     if (gdnf) {
         DecRecArgs ra;

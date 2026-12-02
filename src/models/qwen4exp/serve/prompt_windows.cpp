@@ -60,9 +60,9 @@ bool QfnRequest::read_windows(int64_t a, int64_t b, std::string& e) {
                                  (long long) q, T, std::sqrt(acc / (double) h.size()), (long long) bad);
                     extern float* basalt_loop_probe_buf_host();
                     const float* pb_dev = basalt_loop_probe_buf_host();
-                    static float pb_host[128 * 10240];
+                    static float pb_host[192 * 10240];
                     const float* pb = nullptr;
-                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 128 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
+                    if (pb_dev != nullptr && q == 0 && cudaMemcpy(pb_host, pb_dev, 192 * 10240 * 4, cudaMemcpyDeviceToHost) == cudaSuccess)
                         pb = pb_host;
                     if (pb != nullptr && q == 0) {
                         const char* names[7] = {"anchor-p0", "R-mprev-p0", "mprevcopy-p0", "R-post-workspace", "R-post-crosspass", "R-mprev-p1", "R-mprev-p2"};
@@ -160,6 +160,14 @@ for (int sl5 = 8; sl5 < 62; ++sl5) {
                             std::fprintf(f, "loopdiag router-slot %d: norm %.6g max %.6g bad %lld\n", s, std::sqrt(acc6 / 3072.0), (double) mx6, (long long) bad6);
                         }
                     }
+                        for (int sl6 = 128; sl6 < 140; ++sl6) {
+                            double acc6 = 0; int64_t bad6 = 0; float mx6 = 0;
+                            for (int x = 0; x < 1024; ++x) {
+                                const float xv = pb[(size_t) sl6 * 10240 + (size_t) x];
+                                if (!std::isfinite(xv)) ++bad6; else { acc6 += (double) xv * xv; if (std::fabs(xv) > mx6) mx6 = std::fabs(xv); }
+                            }
+                            std::fprintf(f, "loopdiag qkv-slot %d: norm %.6g max %.6g bad %lld\n", sl6, std::sqrt(acc6 / 1024.0), (double) mx6, (long long) bad6);
+                        }
                     std::fclose(f);
                 }
             }
