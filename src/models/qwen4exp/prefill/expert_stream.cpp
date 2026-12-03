@@ -3,6 +3,7 @@
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/kernels/cpu/expert_layout.hpp"
 #include "basalt/models/qwen4exp/geometry.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/prefill/moe_fp4.hpp"
 #include "basalt/core/peer_experts.hpp"
 #include "basalt/log.hpp"
@@ -118,9 +119,12 @@ bool Prefill::Run::Chunk::Experts::Group::walk() {
         }
     } else {
         // the streamed walk: this layer's entries [k, kend) in id order; an entry the routing did not
-        // pick only gives its slot back
-        size_t k = seq_start[(size_t) l];
-        const size_t kend = seq_start[(size_t) l + 1];
+        // pick only gives its slot back.  With the looped core the sequence is per schedule step (a core
+        // layer streams again on every pass), so the range is indexed by the step, not the layer.
+        const auto& lctx = basalt::models::qwen4exp::loopns::loop_step_context();
+        const size_t range = lctx.on && lctx.sidx >= 0 ? (size_t) lctx.sidx : (size_t) l;
+        size_t k = seq_start[range];
+        const size_t kend = seq_start[range + 1];
         auto release_to = [&](int32_t e_stop) {
             while (k < kend && seq[k].e < e_stop) {
                 if (gg_nslots > 0) flush();   // the open group's slots get their event first

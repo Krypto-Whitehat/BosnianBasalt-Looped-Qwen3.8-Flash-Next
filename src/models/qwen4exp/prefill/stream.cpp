@@ -1,5 +1,6 @@
 #include "run.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
 #include "basalt/core/progress.hpp"
 #include "basalt/core/on_device.hpp"
@@ -34,7 +35,11 @@ bool Prefill::Run::Chunk::publish_route(int64_t layer) {
 }
 
 bool Prefill::Run::Chunk::start_stream() {
-    if (stream_all && first_stage && single_chunk && LB == 0 && LE == g.n_layers && !ppc && m.hist_on) {
+    // the routing-count hint is per layer, but the looped core routes a layer once per pass and the issuer
+    // can read the row of the wrong pass while it runs ahead of the consumption: a copy the first pass did
+    // not need but the second does would be skipped.  With the adapter loaded every entry is copied.
+    const bool loop_loaded = basalt::models::qwen4exp::loopns::loop_adapter().loaded();
+    if (stream_all && first_stage && single_chunk && LB == 0 && LE == g.n_layers && !ppc && m.hist_on && !loop_loaded) {
         const size_t bytes = (size_t) g.n_layers * g.n_expert * sizeof(uint32_t);
         route_snapshot.stream = cs;
         uint32_t* counts = nullptr;
@@ -53,10 +58,19 @@ bool Prefill::Run::Chunk::start_stream() {
         }
     }
     if (stream_all) {
-        seq_start.assign((size_t) g.n_layers + 1, 0);
+        // With the looped core the chunk's layers run once per schedule step, not once per layer: a core layer
+        // of pass 0 streams its experts again on pass 1 (the ring slot of the first copy is long reused by
+        // then), so the sequence repeats every step's entries and is indexed by step, exactly like the layer
+        // walk that consumes it.  Without the adapter the walk is one layer per step and the sequence stays
+        // indexed by layer, byte-identical to before.
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const bool loop_on = loopns::loop_adapter().loaded();
+        const std::vector<loopns::LoopStep> plan =
+            loop_on ? loopns::build_loop_schedule(g.n_layers, g.qsa_interval, LB, LE) : std::vector<loopns::LoopStep>();
+        if (loop_on) seq_start.assign(plan.size() + 1, 0);
+        else seq_start.assign((size_t) g.n_layers + 1, 0);
         std::vector<Stager::Job> js;
-        for (int64_t l = LB; l < LE; ++l) {
-            seq_start[(size_t) l] = seq.size();
+        auto emit_layer = [&](int64_t l) -> bool {
             for (int32_t e = 0; e < m.g->n_expert; ++e) {
                 if (m.host_res && m.cache && m.host_res[(size_t) l * m.g->n_expert + e] >= 0) continue;
                 if (ppc && ppc->peer && ppc->peer->has(l, e)) continue;   // multi-GPU: computed on (or read from) the peer
@@ -80,9 +94,22 @@ bool Prefill::Run::Chunk::start_stream() {
                 }
                 seq.push_back({(int32_t) l, e, b, job, nullptr});
             }
-        }
-        for (int64_t l = LE; l <= g.n_layers; ++l) {
-            seq_start[(size_t) l] = seq.size();
+            return true;
+        };
+        if (loop_on) {
+            for (size_t si = 0; si < plan.size(); ++si) {
+                seq_start[si] = seq.size();
+                if (!emit_layer(plan[si].layer)) return false;
+            }
+            seq_start[plan.size()] = seq.size();
+        } else {
+            for (int64_t l = LB; l < LE; ++l) {
+                seq_start[(size_t) l] = seq.size();
+                if (!emit_layer(l)) return false;
+            }
+            for (int64_t l = LE; l <= g.n_layers; ++l) {
+                seq_start[(size_t) l] = seq.size();
+            }
         }
         m.stager->start(std::move(js));
     }

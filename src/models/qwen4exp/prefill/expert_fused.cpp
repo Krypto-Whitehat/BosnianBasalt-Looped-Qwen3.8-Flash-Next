@@ -1,6 +1,7 @@
 #include "experts.hpp"
 #include "basalt/models/qwen4exp/prefill/prefill.hpp"
 #include "basalt/models/qwen4exp/decode/mtp.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/prefill/moe_fused.hpp"
 #include "basalt/models/qwen4exp/prefill/moe_fused_iq.hpp"
 #include "basalt/core/peer_experts.hpp"
@@ -22,9 +23,13 @@ bool Prefill::Run::Chunk::Experts::fused() {
     // launches over the experts in id order, each at most kMaxBatch experts of which at most a
     // third of the ring streamed: the next batch's blobs arrive while one computes.  An expert
     // the routing did not pick has no tiles; its ring slot is given back with its batch.
+    // With the looped core the stream's entries are per schedule step (a core layer streams again
+    // on every pass), so the range is indexed by the step, not the layer.
     const size_t per = (size_t) std::max(1, m.ring / 3);
-    size_t k = seq_start[(size_t) l];
-    const size_t kend = seq_start[(size_t) l + 1];
+    const auto& lctx = basalt::models::qwen4exp::loopns::loop_step_context();
+    const size_t range = lctx.on && lctx.sidx >= 0 ? (size_t) lctx.sidx : (size_t) l;
+    size_t k = seq_start[range];
+    const size_t kend = seq_start[range + 1];
     for (int32_t e = 0; e < m.g->n_expert;) {
         fused::Batch b;
         b.e0 = e;

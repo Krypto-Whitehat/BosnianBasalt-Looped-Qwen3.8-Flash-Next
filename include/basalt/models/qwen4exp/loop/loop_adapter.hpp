@@ -115,6 +115,7 @@ struct LoopStepContext {
     int64_t gdn_slot = -1;  ///< GDN state ordinal for this step (base ordinal on pass 0)
     int64_t qsa_slot = -1;  ///< QSA state ordinal for this step
     int pending_before = -1;  ///< -1 = use the linear default; else the schedule's fold state for this step
+    int sidx = -1;          ///< schedule step index in the chunk's loop plan (the expert stream is per step)
 };
 LoopStepContext& loop_step_context();
 

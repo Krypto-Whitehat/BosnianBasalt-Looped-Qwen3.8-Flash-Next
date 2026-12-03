@@ -127,7 +127,17 @@ bool Prefill::Run::Chunk::execute() {
             loopns::loop_step_context().layer = stp.layer;
             loopns::loop_step_context().gdn_slot = stp.gdn_slot;
             loopns::loop_step_context().qsa_slot = stp.qsa_slot;
+            loopns::loop_step_context().sidx = (int) sidx;
             if (!layer(stp.layer)) return false;
+            if (loop_diag() && stp.pass == 1 && stp.core_step == 0) {
+                cudaStreamSynchronize(m.cs);
+                std::vector<float> h((size_t) T * Dm);
+                cudaMemcpy(h.data(), m.R, (size_t) T * Dm * 4, cudaMemcpyDeviceToHost);
+                double acc = 0; int64_t bad = 0;
+                for (float x : h) { if (!std::isfinite(x)) ++bad; else acc += (double) x * x; }
+                loop_diag_line("loopdiag prefill: R-after-layer16-pass1 p0=%lld norm %.6g bad %lld\n",
+                        (long long) p0, std::sqrt(acc / (double) h.size()), (long long) bad);
+            }
             // pass-boundary snapshots AFTER the step's write completed in stream order
             if (stp.save_anchor_after)
                 cudaMemcpyAsync(m.R_anchor, m.R, (size_t) T * Dm * 4, cudaMemcpyDeviceToDevice, m.cs);
