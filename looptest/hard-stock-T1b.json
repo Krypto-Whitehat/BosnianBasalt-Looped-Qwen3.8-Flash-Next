@@ -1,0 +1,40 @@
+{
+ "label": "stock-T1b",
+ "tests": [
+  {
+   "test": "inklusion-exklusion",
+   "pass": true,
+   "tokens": 407,
+   "wall": 21.1,
+   "tps": 19.3,
+   "ende": "266"
+  },
+  {
+   "test": "n-queens",
+   "pass": true,
+   "tokens": 436,
+   "wall": 2.9,
+   "tps": 149.3,
+   "ende": "tions or reflections are counted as the same, then there are **12 fundamental solutions**."
+  },
+  {
+   "test": "zugtreffen",
+   "pass": true,
+   "tokens": 3081,
+   "wall": 16.3,
+   "tps": 189.3,
+   "ende": "08:57"
+  },
+  {
+   "test": "diophant",
+   "pass": true,
+   "tokens": 230,
+   "wall": 1.7,
+   "tps": 131.5,
+   "ende": "3"
+  }
+ ],
+ "score": "4/4",
+ "total_tokens": 4154,
+ "total_wall": 42.0
+}

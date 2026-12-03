@@ -40,6 +40,11 @@ bool Verifier::capture(int T, std::string& err) {
         exec_t = nullptr;
         return capture(T, err);
     };
+    {   // the loop diagnostic probe buffer must exist before the capture: a hidden cudaMalloc inside
+        // capture is illegal and would surface as a mysterious hc_fused_read failure downstream
+        extern float* basalt_loop_probe_buf_host();
+        (void) basalt_loop_probe_buf_host();
+    }
     if (cudaStreamBeginCapture(cs_, cudaStreamCaptureModeThreadLocal) != cudaSuccess) {
         err = "verify: begin capture failed";
         return false;

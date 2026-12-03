@@ -37,6 +37,8 @@ struct Prefill::Impl {
     std::vector<void*> owned;
     // chunk buffers
     float *emb = nullptr, *R = nullptr, *xn = nullptr, *lo = nullptr, *gated = nullptr, *inj = nullptr;
+    float* R_anchor = nullptr;   // looped-core pass snapshots, [T, D] each, carved only when the adapter loads
+    float* R_mprev = nullptr;
     float* grs = nullptr;                    // the hyper-connection read's row scales (T x 4)
     uint16_t *xn16 = nullptr, *lo16 = nullptr;
     float* mixed = nullptr;

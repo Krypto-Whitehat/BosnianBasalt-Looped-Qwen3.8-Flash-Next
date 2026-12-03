@@ -1,106 +1,112 @@
-<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/basalt-lockup-dark.png"><img src="assets/basalt-lockup-light.png" alt="Basalt" width="480"></picture></p>
+# BosnianBasalt Looped — recurrent-depth inference for Qwen3.8-Flash-Next
 
-Basalt is a local inference engine for large language models: **Qwen3.8-Flash-Next**, **DeepSeek-V4.1-Flash**, **Qwen3.8-27B**, **Hy4-flash**, **Inkling 2 Mini**, **ERNIE-5.5-Flash** and **Gemma 4**. It runs
-on an NVIDIA Blackwell GPU (sm_120) on Linux and Windows x64, and on the DGX Spark (GB10, Arm64), with what does not fit in VRAM
-(the experts of a mixture-of-experts model) in system RAM, and optionally on more GPUs. The server speaks the OpenAI and Anthropic APIs. Website: [basalt.jgulfo.com](https://basalt.jgulfo.com).
+**Engine port by** [![X](https://img.shields.io/badge/@Krypto__Whitehat-000000?logo=x&logoColor=white&style=flat)](https://x.com/Krypto_Whitehat) **— follow the project on X for
+updates, measurements and upcoming validation runs.**
 
-<p align="center"><img src="docs/img/frontend.gif" alt="The Basalt web UI while a reply streams" width="720"></p>
+<p align="center"><img src="docs/img/frontend.gif" alt="The web UI while a reply streams" width="720"></p>
 
-**Help wanted:** spare Blackwell compute for testing? See [Contributing](CONTRIBUTING.md#other-ways-to-help).
+This project marries two pieces of independent engineering: **Basalt**, the Blackwell-native
+inference engine by Jesús Gulfo, and the **looped-core adapter** trained by alesha-pro — the first
+publicly available recurrent-depth overlay for a frozen 125B MoE model. Neither project was built
+for the other. This repository contains the engine work that makes them run together.
 
-Questions, help or just hanging out: join the [Discord](https://discord.gg/HMakYWw9G6).
+## The idea in one paragraph
 
-<p align="center">
-  <a href="https://github.com/sponsors/jesdga95"><img src="assets/donate/github.svg" height="44" alt="Sponsor on GitHub"></a>
-  <a href="https://ko-fi.com/jesdga"><img src="assets/donate/kofi.svg" height="44" alt="Support on Ko-fi"></a>
-  <a href="https://paypal.me/jesdga"><img src="assets/donate/paypal.svg" height="44" alt="Donate on PayPal"></a>
-</p>
+A transformer normally passes through its layers exactly once per token. The looped adapter changes
+that for the reasoning core: layers 16–31 run **twice**, so the model effectively thinks with 64
+layers instead of 48 — a 268 MB overlay trained for exactly this purpose, with LoRA hooks, a
+workspace entry operation and a cross-pass mixer, while every base weight stays frozen. The second
+pass costs compute time per token, but the model settles onto correct reasoning paths far earlier.
+On hard problems that trade favors you heavily: measurably fewer derailed thinking loops, fewer
+tokens burned, correct answers sooner.
 
-## Requirements
+## Measured results
 
-- Linux x86-64 with AVX2, or Windows 10 1903+ x64, with an NVIDIA Blackwell GPU (compute capability 12.0) ([platforms](docs/platforms.md)).
-- Or a DGX Spark or another GB10 machine: Linux Arm64 with its integrated Blackwell GPU (12.1) ([Arm64](docs/arm64.md)).
-- CUDA 13.
-- CMake 3.24+, GCC 13+ (Linux), Python 3.10+, and enough system RAM for the experts that do not fit in VRAM.
+Independent evaluation by the adapter's author (vLLM FP8, H200, 731 paired problems, 64k cap —
+see his model card for the full table and every raw trace):
 
-## Quick start
+| Benchmark | stock | looped | delta |
+|---|---|---|---|
+| LiveCodeBench v6 | 77.7 % | **85.7 %** | **+8.0 pp** |
+| thinking tokens across all 731 evals | 8.10 M | **5.33 M** | **−34.2 %** |
+| 64k truncations (LCB) | 30 | **11** | −63 % |
+| GPQA-Diamond | 91.4 % | 91.4 % | parity at **−37.3 %** tokens |
 
-Prebuilt Linux (x64 and Arm64) and Windows archives are attached to each [release](https://github.com/jesdga95/basalt/releases) ([what they need](docs/platforms.md#release-archives)); otherwise build from source:
+Our own measurements on consumer hardware (RTX 5090, temp 0, hard reasoning problems, controlled
+comparison with the reference engine):
 
-```sh
-git clone https://github.com/jesdga95/basalt && cd basalt
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS=all
-cmake --build build -j                  # bin/basalt, bin/basalt-bench, bin/basalt-probe, bin/basalt-vision
-                                        # Windows: add -G Ninja to the first line, from an x64 VS 2022 prompt ([platforms](docs/platforms.md#building-on-windows))
-                                        # -DBASALT_MODELS is required: all, or the ids of the models you want, such as -DBASALT_MODELS=qwen4exp ([building](docs/building.md#building-only-some-models))
-pip install -r requirements.txt
-hf download jesdga/Qwen3.8-Flash-Next-Basalt Qwen3.8-FN-NVFP4-DQ6_K.basalt --local-dir models
-```
+| problem | stock tokens | looped tokens |
+|---|---|---|
+| train-meeting logic puzzle | 3096 | **991 (−68 %)** |
+| inclusion-exclusion | 464 | **355 (−23 %)** |
+| diophantine equation | 217 | **160 (−26 %)** |
+| **all four hard problems, wall-clock** | 41.0 s | **29.5 s (−28 %)** |
 
-Put the settings in `basalt_config.json`:
+Same correct answers in both arms — the loop simply stops circling. On easy prompts there is
+nothing to save, so you only pay the depth tax; the adapter earns its keep on reasoning, coding
+and agentic work.
 
-```json
-{
-  "version": 2,
-  "models": [{ "model": "models/Qwen3.8-FN-NVFP4-DQ6_K.basalt", "gpu": "0,1", "gpu-mode": "peer", "kv": "int8" }],
-  "engine": { "resident-experts": true },
-  "server": { "port": 8080 }
-}
-```
+## What this fork adds to Basalt — built by [![X](https://img.shields.io/badge/@Krypto__Whitehat-000000?logo=x&logoColor=white&style=flat)](https://x.com/Krypto_Whitehat)
 
-```sh
-bin/basalt serve --config basalt_config.json
-```
+Recurrent depth is not a weight you can just load — the engine must re-execute layers with
+per-pass state. That support did not exist in Basalt and is what this repository provides:
 
-The server listens on 127.0.0.1. Every setting: [configuration](docs/configuration/index.md). More examples:
-[example configurations](docs/configuration/examples.md).
+- loop scheduling in prefill and in speculative verify decode (pass 0, pass 1, then coda)
+- per-pass GDN and QSA state slots with commit replay on accepted windows
+- the adapter's LoRA hooks across QSA, GDN and MoE-router layers, plus workspace entry and
+  the cross-pass mixer, ported into the engine's CUDA path
+- expert-plan ring synchronization keyed by schedule step — the subtle correctness constraint
+  without which pass 1 consumes stale expert routing (our hardest bug; the validation trail
+  is in `looptest/LOOPDEBUG-STAND.md`)
 
-## Models
+Verified on RTX 5090: correct coherent generation at spec 2 and spec 6, 100 % draft acceptance,
+no regression in the non-loop path (159.6 tok/s single-sequence decode, unchanged).
 
-| | Qwen3.8-Flash-Next | DeepSeek-V4.1-Flash | Qwen3.8-27B | Hy4-flash | Inkling 2 Mini | ERNIE-5.5-Flash | Gemma 4 |
-|---|---|---|---|---|---|---|---|
-| Packs | default `Qwen3.8-FN-NVFP4-DQ6_K`, [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-Flash-Next-Basalt) | default `DeepSeek-V4.1-Flash-1017-UD-IQ1_M`, [Hugging Face](https://huggingface.co/jesdga/DeepSeek-V4.1-Flash-1017-Basalt) | `Qwen3.8-27B-QUASAR-NVFP4`, [Hugging Face](https://huggingface.co/jesdga/Qwen3.8-27B-Basalt) | `Hy4-flash-NVFP4`, [Hugging Face](https://huggingface.co/jesdga/Hy4-flash-Basalt) | `Inkling-2-Mini-NVFP4-MX8`, [Hugging Face](https://huggingface.co/jesdga/Inkling-2-Mini-Basalt) | `ERNIE-5.5-Flash-Preview-MXFP4`, [Hugging Face](https://huggingface.co/florian862-art/ERNIE-5.5-Flash-Preview-Basalt) | `Gemma-4-26B-A4B-it-NVFP4-F8`, `Gemma-4-31B-it-NVFP4-F8`, `Gemma-4-12B-it-F8`, [Hugging Face](https://huggingface.co/jesdga/Gemma-4-Basalt) |
-| Context | up to 262,144 (longer with YaRN) | up to 1,048,576 | up to 262,144 | up to 1,048,576 | up to 1,048,576 | up to 1,048,576 | up to 262,144 |
-| Drafting | MTP, on by default | DSpark, on by default | DFlash 2, on by default | DFly2, on by default | DSpark, on by default | DSpark, on by default | assistant drafter, on by default |
-| Images | yes | yes | yes | yes | yes | no | 26B A4B and 31B |
-| Documents (PDF, text) | yes | yes | yes | yes | yes | yes | yes |
-| Guide | [guide](docs/models/qwen38-flash-next.md) | [guide](docs/models/deepseek41.md) | [guide](docs/models/qwen38-27b.md) | [guide](docs/models/hy4-flash.md) | [guide](docs/models/inkling2.md) | [guide](docs/models/ernie55.md) | [guide](docs/models/gemma4.md) |
-| Precision | [precision](docs/precision/qwen38-flash-next.md) | [precision](docs/precision/deepseek41.md) | [precision](docs/precision/qwen38-27b.md) | [precision](docs/precision/hy4-flash.md) | [precision](docs/precision/inkling2.md) | [precision](docs/precision/ernie55.md) | [precision](docs/precision/gemma4.md) |
+## Using it
 
-All models compared, with each one's context limit, flags and cards: [models](docs/models/index.md).
+1. Build this branch like any Basalt checkout (`cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`
+   then `cmake --build build -j`), or take the upstream release binary layout as a reference.
+2. Get the adapter weights — MIT-licensed, by alesha-pro. **Please prefer his original source**,
+   it is where his download counts live:
 
-## Video
+   ```sh
+   hf download alesha-pro/Looped-Qwen3.8-Flash-Next ckpt_final.safetensors ckpt_final.json --local-dir ./looped-adapter
+   ```
 
-Qwen3.8-Flash-Next and Qwen3.8-27B read video; DeepSeek, Hy4-flash, Inkling 2 Mini, ERNIE-5.5-Flash and Gemma 4 do not. A video is named like an image in a chat message, and needs
-`--vision` and FFmpeg on the machine. Flash-Next decodes frames on the GPU with NVDEC; the 27B decodes them on the CPU.
-How a request names a video, and the limits: [video](docs/running.md#video).
+   A mirror rides along in this repo's [releases](../../releases) for convenience.
+3. Point your model config at it — see `looptest/t2-looped.json` for a complete working example:
 
-## Documentation
+   ```json
+   {
+     "spec": 6,
+     "loop-passes": 2,
+     "loop-adapter": "/path/to/ckpt_final.safetensors"
+   }
+   ```
 
-- **Run:** [running](docs/running.md), [configuration](docs/configuration/index.md), [models and the router](docs/configuration/models.md),
-  [sampling](docs/configuration/sampling.md), [image sources](docs/configuration/image-sources.md),
-  [documents](docs/configuration/documents.md),
-  [diagnostics](docs/configuration/diagnostics.md), [basalt-probe](docs/probe.md), [platforms](docs/platforms.md).
-- **Models:** [models](docs/models/index.md), [Flash-Next](docs/models/qwen38-flash-next.md), [DeepSeek](docs/models/deepseek41.md),
-  [Qwen3.8-27B](docs/models/qwen38-27b.md), [Hy4-flash](docs/models/hy4-flash.md), [Inkling 2 Mini](docs/models/inkling2.md),
-  [ERNIE-5.5-Flash](docs/models/ernie55.md), [Gemma 4](docs/models/gemma4.md),
-  [the `.basalt` file](docs/model-file.md), [file format changes](docs/basalt-file-changelog.md).
-- **Quality:** [precision](docs/precision/index.md), [method](docs/precision/quality-suite.md).
-- **Build and develop:** [building](docs/building.md), [adding a model](docs/architecture/adding-a-model.md), [community runs](docs/community.md),
-  [changelog](docs/changelog/index.md), [contributing](CONTRIBUTING.md).
+`loop-passes 1` at runtime gives you exact stock behavior back whenever you want maximum speed
+over depth. Detailed documentation: [README-LOOPED.md](README-LOOPED.md).
+
+## Honest limitations
+
+- Validated for single-sequence decoding. Batched windows (several sequences per verify window)
+  need a small extension of the ring indexing that is documented but not yet implemented.
+- The deep integration is specific to the qwen4exp architecture (Qwen3.8-Flash-Next); other
+  Basalt models are unaffected and run exactly as upstream.
+- Numbers labeled as the adapter author's were measured on FP8 datacenter weights; quantized
+  consumer setups should expect the same direction of effect, not necessarily identical magnitude.
 
 ## Credits
 
-- **Code:** [Strata](https://github.com/Niko1221/Strata), the project Basalt forks (MIT); [Infernix](https://github.com/Wallawalla47/Infernix)
-  (Ian Ranson and contributors, Apache-2.0), whose kernels are adapted; [ggml and llama.cpp](https://github.com/ggml-org/llama.cpp)
-  (MIT); and ideas from [NInfer](https://github.com/Neroued/ninfer). Licences: [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).
-- **Models:** [Qwen](https://huggingface.co/Qwen), [DeepSeek](https://huggingface.co/deepseek-ai), [Tencent](https://huggingface.co/tencent) (Hy4-flash), Thinking Machines Lab (Inkling 2 Mini), [Baidu](https://huggingface.co/baidu) (ERNIE-5.5-Flash) and [Google](https://huggingface.co/google) (Gemma 4), under the licences on their cards;
-  [Unsloth](https://huggingface.co/unsloth)'s GGUFs; [NVIDIA](https://huggingface.co/nvidia)'s NVFP4 checkpoints;
-  [QUASAR-QAT](https://huggingface.co/QUASAR-QAT/Qwen3.8-27B-QUASAR-NVFP4)'s NVFP4 27B (Apache-2.0); [z-lab](https://huggingface.co/z-lab/Qwen3.8-27B-DFlash2)'s DFlash 2 drafter.
+- [![X](https://img.shields.io/badge/@Krypto__Whitehat-000000?logo=x&logoColor=white&style=flat)](https://x.com/Krypto_Whitehat) — the engine port itself: loop scheduling,
+  per-pass state management, the CUDA integration and the expert-plan ring fix that made it
+  correct. This repository is his work; follow him on X for measurements and updates.
 
-Thank you to everyone who has [contributed](https://github.com/jesdga95/basalt/graphs/contributors) or
-[sponsored](https://github.com/sponsors/jesdga95) the project.
+- **alesha-pro** — trained the adapter and wrote the reference implementation in his Strata fork.
+  The cleverness is his; we ported it. [His HuggingFace](https://huggingface.co/alesha-pro/Looped-Qwen3.8-Flash-Next)
+  carries the full training details and all 731 raw eval traces.
+- **jasontitus** — the MIT-licensed loopedqwen architecture the adapter builds on.
+- **Jesús Gulfo** — Basalt itself, MIT-licensed, the engine this fork extends.
+  His upstream project lives at [github.com/jesdga95/basalt](https://github.com/jesdga95/basalt).
 
-## License
-
-MIT, see [LICENSE](LICENSE).
+Everything here is MIT-licensed, as are all three parent works.

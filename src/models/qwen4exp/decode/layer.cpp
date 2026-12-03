@@ -1,6 +1,7 @@
 
 // src/models/qwen4exp/decode/layer.cpp - the GDN layer, composed.  See the header for the operation order and its traps.
 #include "basalt/core/device_copy.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/models/qwen4exp/decode/layer.hpp"
 #include "basalt/models/qwen4exp/decode/native_head.hpp"
 #include "basalt/models/qwen4exp/decode/kv_arena.hpp"
@@ -193,11 +194,22 @@ st_begin(layer, 8, stream);
     st_end(layer, 8, stream);
 // ---- 2. qkv = wqkv @ x, with the activation THIS layer's `attn_qkv` asks for
 st_begin(layer, 9, stream);    if (!gemv_quantized(*w_qkv, p_qkv, f_qkv, b.x_q8_0, b.x_q8k, b.qkv, g.n_embd, C,                        v.name("attn_qkv.weight"), stream, err, mixed)) return false;    st_end(layer, 9, stream);
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv))
+            loopns::loop_lora_add(mixed, (int) g.n_embd, b.qkv, (int) C, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnQkv, 1, stream);
+    }
 // ---- 3. conv, then SiLU on the WHOLE conv output - before the q|k|v split, which is what
 //         the Python reference says and what makes the split a reshape rather than a copy.
 st_begin(layer, 10, stream);
 // Conv + SiLU + both L2 norms are one kernel, and alpha/beta with their epilogues another (`fused_gdn.hpp`).
-const bool fused_pre = g.ssm_d_conv == 4 && g.ssm_state_size == 128;
+namespace loopns = basalt::models::qwen4exp::loopns;
+const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+const bool loop_ab = lctx.on && (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA) ||
+                                 loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB));
+const bool loop_z = lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ);
+const bool fused_pre = g.ssm_d_conv == 4 && g.ssm_state_size == 128 && !loop_ab;
 if (fused_pre) {
     fused_gdn_conv_l2(b.conv_state, b.qkv, conv_kernel, b.h, (int) C, (int) (2 * g.ssm_k_heads), RMS_EPS, stream);
 } else
@@ -226,6 +238,12 @@ st_begin(layer, 12, stream);
     project_bf16(mixed, (const uint16_t*) w_alpha->data, b.alpha, g.n_embd, g.ssm_v_heads, stream);
     project_bf16(mixed, (const uint16_t*) w_beta->data, b.beta, g.n_embd, g.ssm_v_heads, stream);
     }
+    if (loop_ab) {
+        if (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA))
+            loopns::loop_lora_add(mixed, (int) g.n_embd, b.alpha, (int) g.ssm_v_heads, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnA, 1, stream);
+        if (loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB))
+            loopns::loop_lora_add(mixed, (int) g.n_embd, b.beta, (int) g.ssm_v_heads, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnB, 1, stream);
+    }
     if (!fused_pre) try {
         native_gdn_beta_gate(b.beta, g.ssm_v_heads, stream);
         native_gdn_gate(b.alpha, dt, ssm_a, b.gate, g.ssm_v_heads, stream);
@@ -233,7 +251,7 @@ st_begin(layer, 12, stream);
     st_end(layer, 12, stream); st_begin(layer, 13, stream);
     GdnShapes gs{g.ssm_state_size, g.ssm_k_heads, g.ssm_v_heads};
     // the step and the output norm are one kernel (after the z GEMV).
-    const bool fused_gdn = g.ssm_state_size == 128;
+    const bool fused_gdn = g.ssm_state_size == 128 && !loop_z;
     if (!fused_gdn) try {
         native_gdn_step(b.state, b.h, b.h + qk, b.h + 2 * qk, b.gate, b.beta, b.o, gs, stream);
     } catch (const std::exception& error) {
@@ -247,6 +265,8 @@ st_begin(layer, 12, stream);
 // qkv's native quantize of `mixed` is still in the shared q8_1 scratch: nothing native ran in between.
 if (!gemv_quantized(*w_gate, p_gate, f_gate, b.x_q8_0, b.x_q8k, b.z, g.n_embd, g.ssm_value_dim, v.name("attn_gate.weight"), stream, err, mixed,
                     w_qkv->native_data != nullptr && w_gate->native_data != nullptr)) return false;
+if (loop_z)
+    loopns::loop_lora_add(mixed, (int) g.n_embd, b.z, (int) g.ssm_value_dim, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnZ, 1, stream);
 try {
     if (fused_gdn) fused_gdn_step_norm(b.state, b.h, b.h + qk, b.h + 2 * qk, b.gate, b.beta, b.z, ssm_norm, RMS_EPS, b.y,
                                        (int) g.ssm_k_heads, (int) g.ssm_v_heads, stream);
@@ -258,7 +278,10 @@ st_begin(layer, 15, stream);
     if (!w_out->native_data) {
         quantize_q8_K(b.y, b.y_q8k, g.ssm_value_dim, stream);
         quantize_q8_0(b.y, b.y_q8_0, g.ssm_value_dim, stream);
-    }    if (!gemv_quantized(*w_out, p_out, f_out, b.y_q8_0, b.y_q8k, out, g.ssm_value_dim, g.n_embd,                        v.name("ssm_out.weight"), stream, err, b.y)) return false;    st_end(layer, 15, stream);    return true;}
+    }    if (!gemv_quantized(*w_out, p_out, f_out, b.y_q8_0, b.y_q8k, out, g.ssm_value_dim, g.n_embd,                        v.name("ssm_out.weight"), stream, err, b.y)) return false;
+    if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut))
+        loopns::loop_lora_add(b.y, (int) g.ssm_value_dim, out, (int) g.n_embd, lctx.pass, lctx.layer, loopns::LoopTarget::kGdnOut, 1, stream);
+    st_end(layer, 15, stream);    return true;}
 // ================================ the MoE block ================================
 uint64_t moe_buffers_bytes(const ModelGeometry& g, int64_t k) {    const uint64_t parts[] = {        (uint64_t) g.n_embd * 2,
 // x_bf16
@@ -285,6 +308,12 @@ bool moe_route(const WeightTable& tables, const ModelGeometry& g, int64_t layer,
 // ---- logits = ffn_gate_inp @ x.  The weight is BF16, so this is the BF16 MMVF and not `s_gemv`; using the fp16
 // activation here instead is an error that flips a selection.
 project_bf16(x, (const uint16_t*) w_router->data, b.logits, g.n_embd, g.n_expert, stream);
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kMoeGate))
+            loopns::loop_lora_add(x, (int) g.n_embd, b.logits, (int) g.n_expert, lctx.pass, lctx.layer, loopns::LoopTarget::kMoeGate, 1, stream);
+    }
 // ---- routing: softmax over ALL experts, stable descending argsort with ties by index, gather, renormalise
 // the native fused router is canonical-512x10 only; anything else takes the generic top-k kernel
 if (g.n_expert == 512 && k == 10) {
@@ -1003,8 +1032,20 @@ SForm f_k, f_v, f_o, f_q;    if (!sform_of(*w_attnk, f_k, v.name("attn_k.weight"
 // artifact, but the dispatch is here for the same reason it is in `gdn_layer`: the pack decides per tensor,
 // and "it happens to be uniform here" is the assumption that was wrong for `attn_q`.
 if (!gemv_quantized(*w_attnk, p_k, f_k, b.x_q8_0, b.x_q8k, b.kcur, g.n_embd, g.n_head_kv * g.head_dim,                        v.name("attn_k.weight"), stream, err, x)) return false;
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK))
+            loopns::loop_lora_add(x, (int) g.n_embd, b.kcur, (int) (g.n_head_kv * g.head_dim), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaK, 1, stream);
+    }
     if (!gemv_quantized(*w_attnv, p_v, f_v, b.x_q8_0, b.x_q8k, b.vcur, g.n_embd, g.n_head_kv * g.head_dim,                        v.name("attn_v.weight"), stream, err, x, w_attnk->native_data && w_attnv->native_data)) return false;
     dump_slot(dump, g, layer, b.vcur,                            (uint64_t) 2 * g.n_embd + 2 * g.hc + (uint64_t) g.n_head * g.head_dim,                            (uint64_t) g.n_head_kv * g.head_dim, stream);
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV))
+            loopns::loop_lora_add(x, (int) g.n_embd, b.vcur, (int) (g.n_head_kv * g.head_dim), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaV, 1, stream);
+    }
     if (!normalize_rotate(b.kcur, w_kn, (int) g.n_head_kv, (int) g.head_dim)) return false;
 // ---- 5. into the cache, and the indexer's append (which pools AND rotates on a block completion).
 // EVERY ENTRY POINT FROM HERE ON IS THE CAPTURABLE ONE: the per-token counts come from `st.step` and every
@@ -1038,7 +1079,13 @@ if (!gemv_quantized(*w_attnq, p_q, f_q, b.x_q8_0, b.x_q8k, b.q_full, g.n_embd, g
 // `per_head[:, :head_dim]` - the FIRST half of each head's 2*head_dim block, copied out contiguously so
 // the norm and the rotation see whole rows.  A 2-D copy is a memcpy node, which captures (`pinned_capture`
 // case A) and needs no kernel.
-if (cudaMemcpy2DAsync(b.qcur, (size_t) g.head_dim * 4, b.q_full, (size_t) g.head_dim * 2 * 4,                          (size_t) g.head_dim * 4, (size_t) g.n_head, cudaMemcpyDeviceToDevice,                          (cudaStream_t) stream) != cudaSuccess) {        err = "qsa_layer: the q/gate split failed";        return false;    }    if (!normalize_rotate(b.qcur, w_qn, (int) g.n_head, (int) g.head_dim)) return false;
+{
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ))
+            loopns::loop_lora_add(x, (int) g.n_embd, b.q_full, (int) (g.n_head * 2 * g.head_dim), lctx.pass, lctx.layer, loopns::LoopTarget::kQsaQ, 1, stream);
+    }
+    if (cudaMemcpy2DAsync(b.qcur, (size_t) g.head_dim * 4, b.q_full, (size_t) g.head_dim * 2 * 4,                          (size_t) g.head_dim * 4, (size_t) g.n_head, cudaMemcpyDeviceToDevice,                          (cudaStream_t) stream) != cudaSuccess) {        err = "qsa_layer: the q/gate split failed";        return false;    }    if (!normalize_rotate(b.qcur, w_qn, (int) g.n_head, (int) g.head_dim)) return false;
 // ---- 7. the indexer's query: BF16, then norm and rotate
 project_bf16(x, (const uint16_t*) w_idxq->data, b.q_idx, g.n_embd, g.idx_q_heads * g.idx_key_dim, stream);
 if (!normalize_rotate(b.q_idx, w_iqn, (int) g.idx_q_heads, (int) g.idx_key_dim)) return false;
@@ -1079,6 +1126,12 @@ try {
     if (w_attno->native_data) {
     if (!gemv_quantized(*w_attno, p_o, f_o, nullptr, b.attn_q8k, out,
         g.n_head * g.head_dim, g.n_embd, v.name("attn_output.weight"), stream, err, b.attn32)) return false;
+    {
+        namespace loopns = basalt::models::qwen4exp::loopns;
+        const loopns::LoopStepContext& lctx = loopns::loop_step_context();
+        if (lctx.on && loopns::loop_adapter().has_lora(lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO))
+            loopns::loop_lora_add(b.attn32, (int) (g.n_head * g.head_dim), out, (int) g.n_embd, lctx.pass, lctx.layer, loopns::LoopTarget::kQsaO, 1, stream);
+    }
 } else {
     s_gemv_q8k_split(b.attn_q8k, p_o.codes, p_o.scales, p_o.offset, out,
                     g.n_head * g.head_dim, g.n_embd, f_o, stream);

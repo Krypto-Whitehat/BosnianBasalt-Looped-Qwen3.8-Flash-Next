@@ -1,0 +1,40 @@
+{
+ "label": "stock-T1",
+ "tests": [
+  {
+   "test": "inklusion-exklusion",
+   "pass": true,
+   "tokens": 404,
+   "wall": 22.5,
+   "tps": 18.0,
+   "ende": "266"
+  },
+  {
+   "test": "n-queens",
+   "pass": true,
+   "tokens": 362,
+   "wall": 8.1,
+   "tps": 44.5,
+   "ende": "ctions of each other are considered the same, then there are **12 fundamental solutions**."
+  },
+  {
+   "test": "zugtreffen",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 503: Service Unavailable"
+  },
+  {
+   "test": "diophant",
+   "pass": false,
+   "tokens": 0,
+   "wall": 0,
+   "tps": 0,
+   "ende": "FEHLER: HTTP Error 503: Service Unavailable"
+  }
+ ],
+ "score": "2/4",
+ "total_tokens": 766,
+ "total_wall": 30.6
+}

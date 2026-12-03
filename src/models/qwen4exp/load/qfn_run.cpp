@@ -8,6 +8,7 @@
 #include "context.hpp"
 #include "../../../program/generate/run.hpp"
 #include "models/qwen4exp/adapter.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 
 namespace basalt::models::qwen4exp {
 
@@ -174,6 +175,16 @@ int run_engine(Options& o, std::vector<program::GpuCard>& chosen_cards) {
     // windows only (--spec) and its dense projections, head and embedding come from the source tensors.
     {
         const basalt::core::ModelGeometry g0;
+        // ---- looped-core adapter: load once per process, BEFORE any session is carved (session sizing depends on it) ----
+        if (!o.loop_adapter.empty()) {
+            namespace loopns = basalt::models::qwen4exp::loopns;
+            std::string lsum, lerr;
+            if (!loopns::loop_adapter_load(o.loop_adapter, o.loop_passes, o.loop_cd_omega, g0.n_layers, g0.n_embd,
+                                           g0.hc, lsum, lerr)) {
+                return fatal_start_error("--loop-adapter: " + lerr);
+            }
+            basalt::log::info("basalt generate", "loop adapter: %s", lsum.c_str());
+        }
         std::vector<uint8_t> text;
         bool layout_ok = basalt::core::read_range(srcs.experts_layout, text, err) &&
                          basalt::kernels::cpu::expert_layout_load_text(std::string(text.begin(), text.end()), g0.n_layers,

@@ -3,6 +3,7 @@
 #include "diagnostics.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
+#include "basalt/models/qwen4exp/loop/loop_adapter.hpp"
 #include "basalt/core/on_device.hpp"
 #include "basalt/platform/compiler.hpp"
 #include "basalt/core/peer_experts.hpp"
@@ -154,10 +155,11 @@ bool Verifier::run_slot_segs(const int* rows, const int* lens, int S, const int3
     (void) cudaStreamQuery(cs_);
     volatile uint32_t* const seq = h_seq_;
     volatile uint32_t* const flag = h_flag_;
-    const int64_t steps = ar_on() ? 0 : le_ - lb_;   // the zero-doorbell graph rings no layer
+    const bool loop_on = !loop_plan_.empty();
+    const int64_t steps = ar_on() ? 0 : (loop_on ? (int64_t) loop_plan_.size() : le_ - lb_);   // the zero-doorbell graph rings no layer
     if (ar_on()) ar_handoff();
     for (int64_t k = 0; k < steps; ++k) {
-        const int64_t l = lb_ + k;
+        const int64_t l = loop_on ? loop_plan_[(size_t) k].layer : lb_ + k;
         const uint32_t want = (uint32_t) (k + 1);
         const Clock::time_point a = Clock::now();
         auto last_flush = a;
